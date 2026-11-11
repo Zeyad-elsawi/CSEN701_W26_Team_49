@@ -9,10 +9,14 @@
  * ============================================================================
  * BUZZER DRIVER (3-Second Authentication-Loss Warning)
  * ============================================================================
+ * Team 49 uses a 2-LEG PASSIVE piezo buzzer: it only makes sound while its
+ * signal pin is driven with an oscillating tone (PWM), unlike a 3-pin active
+ * buzzer module which just needs a steady HIGH. GP6 is driven as a ~2 kHz
+ * PWM tone internally; buzzer_on()/buzzer_off() just start/stop that tone.
+ *
  * WIRING TO PICO W / 2 W:
- *   - (+) / SIG -> Pico GP6 (Physical Pin 9)
- *   - (-) / GND -> Pico GND (Any GND pin)
- *   - (If 3-pin module with VCC): Connect VCC to 3V3(OUT) (Physical Pin 36)
+ *   - Leg 1 (either polarity) -> Pico GP6  (Physical Pin 9)
+ *   - Leg 2 (either polarity) -> Pico GND  (Any GND pin)
  * ============================================================================
  */
 
