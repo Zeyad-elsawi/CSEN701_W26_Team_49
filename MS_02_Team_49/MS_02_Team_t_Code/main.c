@@ -28,19 +28,22 @@
  *        Releasing the Orb also sounds the buzzer for 3 seconds (project spec).
  *      - Option B (LCD Display): Row 0 shows live sensor readings
  *        ("O:ON  L:CLR R:0").
- *   2. ACTUATOR VERIFICATION (Dummy-Control Performance Variation):
+ *   2. INTERACTIVE SENSOR EVENTS:
+ *      - Reset Button  -> Motors STOP, Electromagnet HOLD, Servo 0 deg, short
+ *                         beep, test sequence restarts at Stage 0.
+ *      - Limit Switch  -> Motors STOP, Electromagnet RELEASE, Servo 90 deg
+ *                         ("WIN!"); the actuator test pauses while it is held.
+ *   3. ACTUATOR VERIFICATION (Dummy-Control Performance Variation):
  *      Every 2.5 s the next actuator test stage runs; Row 1 of the LCD shows it:
  *          Stage 0: Electromagnet HOLD, Servo 0 deg, Motors Forward 100%
- *          Stage 1: Motors Stop
+ *          Stage 1: Motors Stop, Servo 45 deg
  *          Stage 2: Motors Backward 50%
- *          Stage 3: Motors Stop
+ *          Stage 3: Motors Stop, Servo 90 deg
  *          Stage 4: Car Pivot Left 70%
- *          Stage 5: Motors Stop
+ *          Stage 5: Motors Stop, Servo 180 deg
  *          Stage 6: Car Pivot Right 70%
- *          Stage 7: Reward Release: Motors Stop, Electromagnet RELEASE, Servo 90 deg
- *          Stage 8: Servo 180 deg (full-range sweep check)
- *      Pressing the Reset button mimics the project Reset: motors stop,
- *      electromagnet re-energizes, servo returns to 0 deg, test restarts at Stage 0.
+ *          Stage 7: Reward Release: Motors Stop, Electromagnet RELEASE,
+ *                   Servo 90 deg, short beep
  *
  * All timing is based on the real clock (to_ms_since_boot), so slow LCD
  * writes cannot stretch the 3-second buzzer warning or the stage period.
@@ -50,7 +53,7 @@
 #define LOOP_PERIOD_MS        50u
 #define STAGE_PERIOD_MS       2500u
 #define BUZZER_WARNING_MS     3000u
-#define NUM_ACTUATOR_STAGES   9u
+#define NUM_ACTUATOR_STAGES   8u
 
 static uint32_t now_ms(void)
 {
@@ -69,10 +72,11 @@ static void lcd_update_line(uint8_t row, const char *text)
     lcd_print_line(row, text);
 }
 
-static void run_actuator_stage(uint8_t stage)
+static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
 {
     switch (stage) {
         case 0:
+            /* Motors Forward at Full Speed (255), Electromagnet Holding, Servo 0 deg */
             electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
             servo_set_angle(SERVO_PIN, 0);
             car_move_forward(MOTOR_SPEED_MAX);
@@ -83,8 +87,9 @@ static void run_actuator_stage(uint8_t stage)
         case 1:
             /* Stop before reversing (Tutorial 4 requirement) */
             car_stop();
-            lcd_update_line(1, "MOT:STOP (WAIT)");
-            printf("[Actuator Test] Motors STOP\n");
+            servo_set_angle(SERVO_PIN, 45);
+            lcd_update_line(1, "STOP | SRV:45deg");
+            printf("[Actuator Test] Motors STOP, Servo 45 deg\n");
             break;
 
         case 2:
@@ -94,9 +99,11 @@ static void run_actuator_stage(uint8_t stage)
             break;
 
         case 3:
+            /* Stop before pivoting */
             car_stop();
-            lcd_update_line(1, "MOT:STOP -> LEFT");
-            printf("[Actuator Test] Motors STOP\n");
+            servo_set_angle(SERVO_PIN, 90);
+            lcd_update_line(1, "STOP | SRV:90deg");
+            printf("[Actuator Test] Motors STOP, Servo 90 deg\n");
             break;
 
         case 4:
@@ -106,9 +113,11 @@ static void run_actuator_stage(uint8_t stage)
             break;
 
         case 5:
+            /* Stop before turning right */
             car_stop();
-            lcd_update_line(1, "MOT:STOP -> RGT");
-            printf("[Actuator Test] Motors STOP\n");
+            servo_set_angle(SERVO_PIN, 180);
+            lcd_update_line(1, "STOP | SRV:180d");
+            printf("[Actuator Test] Motors STOP, Servo 180 deg\n");
             break;
 
         case 6:
@@ -118,18 +127,15 @@ static void run_actuator_stage(uint8_t stage)
             break;
 
         case 7:
-            /* Reward Release Demo: Stop Motors, Drop Electromagnet, Servo 90 deg */
+            /* Reward Release Demo: Stop Motors, Drop Electromagnet, Servo 90 deg + Short Beep */
             car_stop();
             electromagnet_release(ELECTROMAGNET_RELAY_PIN);
             servo_set_angle(SERVO_PIN, 90);
+            if (!buzzer_warning_on) {
+                buzzer_beep_ms(BUZZER_PIN, 100);
+            }
             lcd_update_line(1, "REWARD:SRV90 EM0");
             printf("[Actuator Test] Reward Drop! Electromagnet RELEASE, Servo 90 deg\n");
-            break;
-
-        case 8:
-            servo_set_angle(SERVO_PIN, 180);
-            lcd_update_line(1, "SERVO:180 EM0");
-            printf("[Actuator Test] Servo 180 deg (full range)\n");
             break;
 
         default:
@@ -165,11 +171,14 @@ int main(void)
     sleep_ms(1500);
 
     uint8_t  actuator_stage    = 0;
-    uint32_t next_stage_ms     = now_ms();          /* run Stage 0 immediately */
-    bool     prev_orb_active   = cap_touch_is_active(CAP_TOUCH_PIN); /* no false alarm at boot */
-    bool     prev_reset        = false;
+    uint32_t next_stage_ms     = now_ms();   /* run Stage 0 immediately */
     bool     buzzer_warning_on = false;
     uint32_t buzzer_off_ms     = 0;
+
+    /* Initialize previous sensor states from actual hardware so nothing false-triggers at boot */
+    bool prev_orb_active    = cap_touch_is_active(CAP_TOUCH_PIN);
+    bool prev_limit_hit     = limit_switch_is_triggered(LIMIT_SWITCH_PIN);
+    bool prev_reset_pressed = button_is_pressed(RESET_BUTTON_PIN);
 
     while (true) {
         uint32_t t = now_ms();
@@ -190,6 +199,7 @@ int main(void)
             buzzer_on(BUZZER_PIN);
             buzzer_warning_on = true;
             buzzer_off_ms = t + BUZZER_WARNING_MS;
+            printf("[Sensor Event] Orb released -> Red LED + 3s Buzzer Warning!\n");
         } else if (orb_active && buzzer_warning_on) {
             buzzer_off(BUZZER_PIN);
             buzzer_warning_on = false;
@@ -219,24 +229,40 @@ int main(void)
         lcd_update_line(0, sensor_line);
 
         /* ====================================================================
-         * PART 3: RESET BUTTON -> project-style reset of all actuators
+         * PART 3: INTERACTIVE SENSOR EVENTS (Reset Button & Limit Switch)
          * ==================================================================== */
-        if (reset_pressed && !prev_reset) {
+
+        /* Reset Button (rising edge) -> project-style reset of all actuators */
+        if (reset_pressed && !prev_reset_pressed) {
             car_stop();
             electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
             servo_set_angle(SERVO_PIN, 0);
-            lcd_update_line(1, "RESET: EM1 SRV0");
-            printf("[Reset] Motors STOP, Electromagnet HOLD, Servo 0 deg\n");
+            if (!buzzer_warning_on) {
+                buzzer_beep_ms(BUZZER_PIN, 80);
+            }
+            lcd_update_line(1, "RESET -> START!");
+            printf("[Sensor Event] Reset Button Pressed -> Re-energized EM, Servo 0 deg\n");
             actuator_stage = 0;
             next_stage_ms  = t + STAGE_PERIOD_MS; /* show the reset message first */
         }
-        prev_reset = reset_pressed;
+        prev_reset_pressed = reset_pressed;
+
+        /* Limit Switch (rising edge) -> endgame reward release */
+        if (limit_hit && !prev_limit_hit) {
+            car_stop();
+            electromagnet_release(ELECTROMAGNET_RELAY_PIN);
+            servo_set_angle(SERVO_PIN, 90);
+            lcd_update_line(1, "WIN! EM:0 SRV:90");
+            printf("[Sensor Event] Limit Switch Triggered -> Motors STOP, Reward Released!\n");
+        }
+        prev_limit_hit = limit_hit;
 
         /* ====================================================================
          * PART 4: DUMMY-CONTROL & VARY ACTUATOR PERFORMANCE (every 2.5 s)
+         *         Paused while the limit switch is held (car "at the END cell").
          * ==================================================================== */
-        if ((int32_t)(t - next_stage_ms) >= 0) {
-            run_actuator_stage(actuator_stage);
+        if (!limit_hit && (int32_t)(t - next_stage_ms) >= 0) {
+            run_actuator_stage(actuator_stage, buzzer_warning_on);
             actuator_stage = (uint8_t)((actuator_stage + 1u) % NUM_ACTUATOR_STAGES);
             next_stage_ms = t + STAGE_PERIOD_MS;
         }
