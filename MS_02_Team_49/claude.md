@@ -265,7 +265,7 @@ Updated to match your team's exact GPIO assignments from WhatsApp:
 | **6. Capacitive Touch Sensor** | `I/O` (or `SIG`/`OUT`)<br>`VCC`<br>`GND` | **`GP15`**<br>—<br>— | **Pin 20**<br>Pin 36 (`3V3`)<br>Any `GND` | Digital Input (`SIO`) | Matches `gp15: touch sensor`! Power from `3V3`. |
 | **7. Reward Servo Motor** (SG90) | Orange/Yellow (`SIG`)<br>Red (`VCC`)<br>Brown/Black (`GND`) | **`GP16`**<br>—<br>— | **Pin 21**<br>Pin 40 (`VBUS` 5V)<br>Any `GND` | **Slice 0A (`50 Hz` PWM)** | Moved to `GP16` so `GP15` is dedicated to Touch Sensor. |
 | **8. Maze End Limit Switch** | `NO` (Normally Open)<br>`COM` (Common) | **`GP17`**<br>— | **Pin 22**<br>Any `GND` | Digital Input + Pull-Up | Uses internal pull-up resistor in code (`gpio_pull_up`). |
-| **9. Reset Pushbutton** | Leg 2<br>Leg 1 | **`GP18`**<br>— | **Pin 24**<br>Any `GND` | Digital Input + Pull-Up | One leg to `GND`, other leg to `GP18`. |
+| **9. Reset Pushbutton** | Leg 2<br>Leg 1 | **`GP28`**<br>— | **Pin 34**<br>Any `GND` | Digital Input + Pull-Up | One leg to `GND`, other leg to `GP28`. |
 | **10. Electromagnet Relay** | `IN` / `SIG`<br>`VCC`<br>`GND` | **`GP21`**<br>—<br>— | **Pin 27**<br>Pin 40 (`VBUS`)<br>Any `GND` | Digital Output | Controls the electromagnet that holds/drops the metallic reward plate. |
 
 ---
@@ -361,9 +361,9 @@ Here is a step-by-step script you can follow while recording your 2-minute video
    - **Touch Sensor (`GP15`) + RGB LED (`GP7, GP8, GP9`) + Buzzer (`GP6`):**
      - Place your finger on the **Capacitive Touch Sensor (`GP15`)**: *"When we touch the Capacitive Orb sensor, our `cap_touch_sensor` driver reads active, the I2C LCD (`GP0/GP1`) updates Row 0 to `O:ON`, and the RGB LED turns Green."*
      - Remove your finger: *"When we remove our hand, the LCD updates to `O:OFF`, the RGB LED turns Red, and the Buzzer on `GP6` sounds for 3 seconds as an authentication-loss warning."*
-   - **Limit Switch (`GP17`) & Reset Button (`GP18`):**
+   - **Limit Switch (`GP17`) & Reset Button (`GP28`):**
      - Press the **Limit Switch (`GP17`)**: *"When the car hits the Maze End Limit Switch, the LCD shows `L:HIT`, the RGB LED turns Blue, the motors immediately stop, the electromagnet releases, and the reward servo rotates to 90 degrees."*
-     - Press the **Reset Button (`GP18`)**: *"Pressing the Reset button shows `R:1` on the LCD, re-energizes the electromagnet, returns the servo to 0 degrees, and restarts the test sequence."*
+     - Press the **Reset Button (`GP28`)**: *"Pressing the Reset button shows `R:1` on the LCD, re-energizes the electromagnet, returns the servo to 0 degrees, and restarts the test sequence."*
 3. **[0:55 – 1:35] Actuator Verification (Dummy Control & Performance Variation):**
    - Point to the **2WD Car Motors (`GP2–GP5` on L298N)**, **Servo (`GP16`)**, and **Electromagnet Relay (`GP21`)**:
    - *"Our `main.c` verification loop automatically varies the performance of each actuator every 2.5 seconds and displays the current stage on Row 1 of the LCD: driving the motors forward at 100% speed, stopping with 1 ms dead-time protection before reversing at 50% speed, pivoting left and right at 70% speed, sweeping the servo motor from 0 to 45, 90, and 180 degrees, and toggling the electromagnet relay between Hold and Release."*
@@ -381,10 +381,10 @@ Here is a step-by-step script you can follow while recording your 2-minute video
 | Test Case | Components Under Test | Pins Under Test | Action to Perform | Expected Pass Result |
 | :---: | :--- | :--- | :--- | :--- |
 | **TC-01** | **RGB LED + Touch Sensor + Buzzer** | `GP7` (R), `GP8` (G), `GP9` (B), `GP15` (Touch), `GP6` (Buzzer) | 1. Leave touch sensor untouched.<br>2. Touch the sensor with your finger.<br>3. Remove your finger. | 1. **Red LED (`GP7`)** is ON.<br>2. **Green LED (`GP8`)** turns ON immediately (Red turns OFF).<br>3. **Red LED (`GP7`)** turns ON and **Buzzer (`GP6`)** beeps for **3.0 seconds**, then stops automatically. |
-| **TC-02** | **I2C 1602 LCD Display** | `GP0` (`SDA`), `GP1` (`SCL`), `VBUS` (5V), `GND` | 1. Plug in USB.<br>2. Touch `GP15`, click `GP17`, press `GP18`. | 1. Shows `"Team 49 - MS_02"` / `"Logic Grid Car"` for 1.5s.<br>2. Row 0 updates live: `O:OFF L:CLR R:0` $\rightarrow$ `O:ON`, `L:HIT`, `R:1`.<br>3. Row 1 updates every 2.5s with the active motor/servo/magnet stage. |
+| **TC-02** | **I2C 1602 LCD Display** | `GP0` (`SDA`), `GP1` (`SCL`), `VBUS` (5V), `GND` | 1. Plug in USB.<br>2. Touch `GP15`, click `GP17`, press `GP28`. | 1. Shows `"Team 49 - MS_02"` / `"Logic Grid Car"` for 1.5s.<br>2. Row 0 updates live: `O:OFF L:CLR R:0` $\rightarrow$ `O:ON`, `L:HIT`, `R:1`.<br>3. Row 1 updates every 2.5s with the active motor/servo/magnet stage. |
 | **TC-03** | **L298N H-Bridge + 2x DC Motors** | `GP2` (`IN1`), `GP3` (`IN2`), `GP4` (`IN3`), `GP5` (`IN4`), Optional PWM `GP10`/`GP11` | Elevate the car wheels off the table and watch the 2.5s stages cycle (Stages 0–7). | **Stage 0:** Both wheels spin Forward.<br>**Stage 1:** Both Stop.<br>**Stage 2:** Both spin Reverse.<br>**Stage 3:** Both Stop.<br>**Stage 4:** Pivot Left.<br>**Stage 5:** Both Stop.<br>**Stage 6:** Pivot Right. |
 | **TC-04** | **Limit Switch + Servo + Electromagnet Relay** | `GP17` (Limit), `GP16` (Servo), `GP21` (Relay) | Click and hold the **Limit Switch (`GP17`)** lever. | 1. **Blue LED (`GP9`)** turns ON.<br>2. Motors immediately **STOP**.<br>3. Relay (`GP21`) **releases** the electromagnet (`EM:0`).<br>4. Servo (`GP16`) rotates to **$90^\circ$**.<br>5. LCD Row 1 shows `"WIN! EM:0 SRV:90"`. |
-| **TC-05** | **Reset Pushbutton** | `GP18` (Reset Button) | Press the **Reset Pushbutton (`GP18`)**. | 1. Buzzer gives a short $80\text{ ms}$ confirmation beep.<br>2. Relay (`GP21`) **re-energizes** the electromagnet (`HOLD`).<br>3. Servo (`GP16`) returns to **$0^\circ$**.<br>4. LCD Row 1 shows `"RESET -> START!"` and sequence restarts at Stage 0. |
+| **TC-05** | **Reset Pushbutton** | `GP28` (Reset Button) | Press the **Reset Pushbutton (`GP28`)**. | 1. Buzzer gives a short $80\text{ ms}$ confirmation beep.<br>2. Relay (`GP21`) **re-energizes** the electromagnet (`HOLD`).<br>3. Servo (`GP16`) returns to **$0^\circ$**.<br>4. LCD Row 1 shows `"RESET -> START!"` and sequence restarts at Stage 0. |
 
 ### 10.3 Quick Troubleshooting Cheat Sheet (If Something Doesn't Work First Try)
 1. **LCD lights up blue, but shows no letters (or solid white blocks):**

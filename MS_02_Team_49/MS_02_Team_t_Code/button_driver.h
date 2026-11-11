@@ -10,14 +10,14 @@
  * ============================================================================
  * WIRING TO PICO W / 2 W:
  *   - Leg 1 -> Pico GND  (Any GND pin)
- *   - Leg 2 -> Pico GP18 (Physical Pin 24)
+ *   - Leg 2 -> Pico GP28 (Physical Pin 34)
  *
  * NOTE: Uses the Pico's built-in pull-up resistor (no external resistor needed).
  * ============================================================================
  */
 
 #ifndef RESET_BUTTON_PIN
-#define RESET_BUTTON_PIN 18
+#define RESET_BUTTON_PIN 28
 #endif
 
 /* Initialize a pushbutton pin as input with internal pull-up */
