@@ -367,9 +367,39 @@ Here is a step-by-step script you can follow while recording your 2-minute video
 3. **[0:55 – 1:35] Actuator Verification (Dummy Control & Performance Variation):**
    - Point to the **2WD Car Motors (`GP2–GP5` on L298N)**, **Servo (`GP16`)**, and **Electromagnet Relay (`GP21`)**:
    - *"Our `main.c` verification loop automatically varies the performance of each actuator every 2.5 seconds and displays the current stage on Row 1 of the LCD: driving the motors forward at 100% speed, stopping with 1 ms dead-time protection before reversing at 50% speed, pivoting left and right at 70% speed, sweeping the servo motor from 0 to 45, 90, and 180 degrees, and toggling the electromagnet relay between Hold and Release."*
-4. **[1:35 – 2:00] Stateflow Diagram Overview:**
-   - Show `MS_02_Team_49_Diagram.slx` on your screen:
-   - *"Finally, here is our MATLAB Stateflow model demonstrating Concurrency and Orthogonality across 4 parallel AND regions (Bio-Authentication, Mobility Controller, Vision Verification, and UI Display), Hierarchy inside the Active Gameplay and Endgame Reward superstates, and Event Broadcasting (`EV_STEP_DONE`, `EV_DESYNC`, `EV_AUTH_LOST`, `EV_ENDGAME`) to synchronize the subsystems."*
+## 10. Hardware Test Suite & Troubleshooting Guide (Pass / Fail Checklist)
+
+### 10.1 Method 1: Zero-Wiring USB Serial Test (Test Pico Alone First)
+1. Hold **`BOOTSEL`** on your Pico while plugging the USB cable into your laptop.
+2. Copy `build/ms_02_team_49.uf2` onto the `RP2350` / `RPI-RP2` USB drive.
+3. **Pass Check 1:** The **onboard green LED** on the Pico turns solid ON.
+4. **Pass Check 2:** Open the **Serial Monitor** in VS Code (`115200` baud). Every `2.5 seconds`, you will see each actuator stage printed (`[Actuator Test] Motors Forward 255...`, `Motors STOP, Servo 45 deg`, `Motors Reverse 128...`, etc.).
+
+### 10.2 Method 2: Component-by-Component Hardware Test Cases
+*(Always unplug the USB cable while adding/changing wires!)*
+
+| Test Case | Components Under Test | Pins Under Test | Action to Perform | Expected Pass Result |
+| :---: | :--- | :--- | :--- | :--- |
+| **TC-01** | **RGB LED + Touch Sensor + Buzzer** | `GP7` (R), `GP8` (G), `GP9` (B), `GP15` (Touch), `GP6` (Buzzer) | 1. Leave touch sensor untouched.<br>2. Touch the sensor with your finger.<br>3. Remove your finger. | 1. **Red LED (`GP7`)** is ON.<br>2. **Green LED (`GP8`)** turns ON immediately (Red turns OFF).<br>3. **Red LED (`GP7`)** turns ON and **Buzzer (`GP6`)** beeps for **3.0 seconds**, then stops automatically. |
+| **TC-02** | **I2C 1602 LCD Display** | `GP0` (`SDA`), `GP1` (`SCL`), `VBUS` (5V), `GND` | 1. Plug in USB.<br>2. Touch `GP15`, click `GP17`, press `GP18`. | 1. Shows `"Team 49 - MS_02"` / `"Logic Grid Car"` for 1.5s.<br>2. Row 0 updates live: `O:OFF L:CLR R:0` $\rightarrow$ `O:ON`, `L:HIT`, `R:1`.<br>3. Row 1 updates every 2.5s with the active motor/servo/magnet stage. |
+| **TC-03** | **L298N H-Bridge + 2x DC Motors** | `GP2` (`IN1`), `GP3` (`IN2`), `GP4` (`IN3`), `GP5` (`IN4`), Optional PWM `GP10`/`GP11` | Elevate the car wheels off the table and watch the 2.5s stages cycle (Stages 0–7). | **Stage 0:** Both wheels spin Forward.<br>**Stage 1:** Both Stop.<br>**Stage 2:** Both spin Reverse.<br>**Stage 3:** Both Stop.<br>**Stage 4:** Pivot Left.<br>**Stage 5:** Both Stop.<br>**Stage 6:** Pivot Right. |
+| **TC-04** | **Limit Switch + Servo + Electromagnet Relay** | `GP17` (Limit), `GP16` (Servo), `GP21` (Relay) | Click and hold the **Limit Switch (`GP17`)** lever. | 1. **Blue LED (`GP9`)** turns ON.<br>2. Motors immediately **STOP**.<br>3. Relay (`GP21`) **releases** the electromagnet (`EM:0`).<br>4. Servo (`GP16`) rotates to **$90^\circ$**.<br>5. LCD Row 1 shows `"WIN! EM:0 SRV:90"`. |
+| **TC-05** | **Reset Pushbutton** | `GP18` (Reset Button) | Press the **Reset Pushbutton (`GP18`)**. | 1. Buzzer gives a short $80\text{ ms}$ confirmation beep.<br>2. Relay (`GP21`) **re-energizes** the electromagnet (`HOLD`).<br>3. Servo (`GP16`) returns to **$0^\circ$**.<br>4. LCD Row 1 shows `"RESET -> START!"` and sequence restarts at Stage 0. |
+
+### 10.3 Quick Troubleshooting Cheat Sheet (If Something Doesn't Work First Try)
+1. **LCD lights up blue, but shows no letters (or solid white blocks):**
+   - Use a small screwdriver to gently turn the **blue potentiometer screw** on the black `HW-61` board on the back of the LCD until the letters appear.
+   - Double-check that `SDA` is on **`GP0` (Physical Pin 1)** and `SCL` is on **`GP1` (Physical Pin 2)**.
+2. **Motors don't spin even though the L298N red power LED is ON:**
+   - Check **Common Ground**: make sure there is a jumper wire connecting the **L298N `GND` screw terminal** to a **Pico `GND` pin**! Without Common Ground, the L298N cannot read the Pico's `GP2–GP5` signals.
+   - Check the **`ENA` and `ENB` jumpers** on the L298N: either keep the two black plastic jumpers plugged onto `ENA` and `ENB`, OR connect `ENA` to `GP10` (Pin 14) and `ENB` to `GP11` (Pin 15).
+3. **One wheel spins backward when it should spin forward:**
+   - Simply swap the two motor wires (`OUT1`/`OUT2` or `OUT3`/`OUT4`) for that wheel on the blue screw terminals of the L298N!
+4. **RGB LED colors are inverted (e.g., turns OFF when it should be ON):**
+   - That means your RGB LED is Common-Anode instead of Common-Cathode. Just open `MS_02_Team_t_Code/rgb_led_driver.c` and change `#define RGB_ACTIVE_HIGH 1` to `0`!
+5. **Relay clicks OFF when it should click ON:**
+   - Open `MS_02_Team_t_Code/electromagnet_driver.c` and change `#define RELAY_ON_LEVEL 1` to `0`!
+
 
 
 
