@@ -1,0 +1,335 @@
+# CSEN701 Embedded Systems Architecture — Project Context & Architecture (`MS_02_Team_49`)
+
+## 1. Project Identity & Metadata
+- **Course:** CSEN701 — Embedded Systems Architecture (German University in Cairo - GUC)
+- **Team:** Team 49
+- **Milestone:** Milestone 2 (`MS_02`) — Hardware Core, HAL Drivers & Stateflow Modeling
+- **Deadline:** Monday, November 23rd, 2026 at 11:59 PM
+- **Target Microcontroller:** Raspberry Pi Pico 2 W (`PICO_BOARD = pico2_w` / RP2350 architecture, using Pico C/C++ SDK)
+- **Assigned Project:** Vehicles Theme — **Project 3: Logic Grid Car**
+- **Active Workspace Directory:** `c:/Users/Zeyad Elsawi/Desktop/Embedded/MS_02_Team_49`
+
+### User Profile & Communication Preferences (CRITICAL)
+- **Experience Level:** The user is a beginner in hardware and embedded systems and has **not started wiring yet**.
+- **Communication Rule:** Always explain hardware concepts, wiring (pin numbers vs. GPIO numbers, breadboard connections, power/ground, resistors, jumpers), and embedded C concepts in clear, beginner-friendly, step-by-step language without assuming prior electronics knowledge. Always highlight safety warnings (e.g., 3.3V vs 5V, common ground) before they wire anything.
+- **Confirmed Hardware Choice for MS_02 Verification:** The user has bought an **I2C 1602 LCD Module (`HW-61` backpack with `PCF8574T` chip, I2C address `0x27`, 4 pins: `GND, VCC, SDA, SCL`)**, plus **BOTH** the **5V/12V Electromagnet + Relay Module** AND the **Micro Servo Motor**, along with the full component kit listed in Section 3. We will use **Option B (I2C LCD Display)** AND **Option A (LEDs)** simultaneously to verify sensors, and include drivers for both the Electromagnet (via Relay) and Servo Motor!
+
+### User Profile & Communication Preferences (CRITICAL)
+- **Experience Level:** The user is a beginner in hardware and embedded systems and has **not started wiring yet**.
+- **Communication Rule:** Always explain hardware concepts, wiring (pin numbers vs. GPIO numbers, breadboard connections, power/ground, resistors, jumpers), and embedded C concepts in clear, beginner-friendly, step-by-step language without assuming prior electronics knowledge. Always highlight safety warnings (e.g., 3.3V vs 5V, common ground) before they wire anything.
+- **Confirmed Hardware Choice for MS_02 Verification:** The user has bought an **I2C 1602 LCD Module (`HW-61` backpack with `PCF8574T` chip, I2C address `0x27`, 4 pins: `GND, VCC, SDA, SCL`)**, plus **BOTH** the **5V/12V Electromagnet + Relay Module** AND the **Micro Servo Motor**, along with the full component kit listed in Section 3. We will use **Option B (I2C LCD Display)** AND **Option A (LEDs)** simultaneously to verify sensors, and include drivers for both the Electromagnet (via Relay) and Servo Motor!
+
+---
+
+## 2. Full System Overview: Project 3 — Logic Grid Car
+An interactive cyber-physical maze game where an "Agent" pilots a mobile robot car step-by-step through a physical grid maze via a web interface hosted on the Raspberry Pi Pico W / 2 W.
+
+### Core Subsystems
+1. **Code Validation & UI Initialization:**
+   - Web interface initially hides the maze and directional controls, showing only a **4-digit virtual keypad** and a **START** button.
+   - Entering the correct 4-digit clue (e.g., `4915`) unlocks the visual maze grid, virtual car icon, and 4 directional arrow buttons (`UP`, `DOWN`, `LEFT`, `RIGHT`).
+   - Entering an invalid code displays: `"CODE INVALID: ACCESS DENIED."`
+
+2. **Bio-Authentication Gating:**
+   - A **Capacitive Orb Sensor** (touch sensor) continuously monitors whether the Agent's hand is placed on the orb.
+   - **Active (Hand Placed):** RGB LED turns **Green**; movement commands are enabled.
+   - **Inactive (Hand Removed):** RGB LED turns **Red** and the **Buzzer** sounds for **3 seconds** as an authentication loss warning.
+   - Any directional press while inactive is ignored and displays: `"AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE."`
+
+3. **Command Execution & Synchronization:**
+   - Pressing a directional arrow (`UP`/`DOWN`/`LEFT`/`RIGHT`) while bio-authenticated triggers **one discrete synchronized step** for both the physical car (via H-bridge & 2 DC geared motors) and the virtual car icon on the web grid.
+   - Further button presses are ignored/locked out until the current step completes.
+
+4. **Vision Position Verification (AI Twist — Milestone 3 / Final Phase):**
+   - **Important Beginner Note on the Overhead Camera:**
+     - Your **Overhead Camera / USB Webcam** is **NOT wired to the Raspberry Pi Pico's GPIO pins**!
+     - Why? Because the RP2040 / RP2350 microcontroller does not have the RAM or USB Host driver to run OpenCV ArUco marker detection directly.
+     - Instead, the **Overhead USB Webcam plugs into your Laptop/PC** (hanging above the physical maze), where a Python script (`OpenCV` + `cv2.aruco`) detects the ArUco paper marker glued to the top of your car, calculates which maze grid cell $(row, col)$ the car is in, and sends the verification status (`SYNCED`, `DESYNC`, or `NOT_VISIBLE`) to the Pico W over Wi-Fi / HTTP!
+     - **For Milestone 2 (`MS_02`):** You do **NOT** need to write a C driver `.c`/`.h` for the USB webcam on the Pico! You only represent the Vision Verification subsystem inside your **MATLAB Stateflow Diagram (`MS_02_Team_49_Diagram.slx`)** (which we included in Section 8).
+   - **Match (`Camera Cell == Virtual Cell`):** Web UI displays `"SYNCED"` and normal operation continues.
+   - **Mismatch (`Camera Cell != Virtual Cell`, e.g., wheel slip, wrong turn, wall collision):** Web UI displays `"DESYNC DETECTED"`, movement controls pause, the virtual car icon snaps to the camera-measured cell, and controls re-enable after **1 second**.
+   - **Marker Occluded/Lost:** Web UI displays `"car NOT VISIBLE"` and movement commands are paused until the ArUco marker is detected again.
+
+5. **Endgame Verification, Reward Release & Reset:**
+   - **Dual Endgame Condition:** The car reaches the `END` cell, triggering the physical **Limit Switch (Winning Switch)** AND confirmed by the **Overhead Camera**.
+   - **Reward Action:**
+     - All motors stop immediately.
+     - RGB LED turns **Blue**.
+     - *Note on Reward Mechanism (Dual Specification in Project Doc):*
+       - **Electromagnet Spec (Subsystems & Phase 4):** Deactivates the **Electromagnet** to drop a metallic reward plate (e.g., printed with `4567`), and the car executes one final step backward to reveal the dropped plate.
+       - **Servo Spec ("Reward Logic" bullet, Page 3):** Rotates the **Servo Motor** of the reward box for `90°` for **2 seconds** to release the reward.
+       - *(Both drivers should be prepared or clarified with the TA depending on the physical hardware bought).*
+     - Web UI displays: `"You have successfully completed the maze!"`.
+   - **Reset Logic:** A Reset button returns the car to the `START` cell, re-energizes the electromagnet / resets the reward mechanism, clears the virtual maze state, and returns the web UI to the Phase 1 keypad screen.
+
+---
+
+## 3. Confirmed Hardware Inventory & Peripheral Mapping
+
+The user has purchased the complete hardware kit below:
+- **Microcontroller & Power:** Raspberry Pi Pico W / 2 W, 18650 Battery Holder (for motors/electromagnet), 5V Power Bank (for Pico USB power), Solderless Breadboard, Assorted Jumper Wires, Resistors.
+- **Chassis & Mobility:** 2WD Mobile Robot Car Chassis Kit with Castor Wheel, 2x DC TT Gear Motors, L298N (or L293D) Dual H-Bridge Motor Driver.
+- **Sensors:** Capacitive Touch Sensor Module (Orb), Roller Lever Limit Switch (Maze End), Push Buttons (Reset / Test), Overhead Camera Module / Standard USB Webcam (for Phase 3 ArUco vision).
+- **Actuators & Displays:** I2C 1602 LCD Module (`HW-61` / `PCF8574T`, 4-pin `GND, VCC, SDA, SCL`), RGB LED Module, 5V Buzzer, 5V/12V Electromagnet + Relay Module, Micro Servo Motor (SG90).
+
+| Component | Role / Subsystem | Signal Type | Pico SDK / MCAL Interface | Notes & Electrical Constraints |
+| :--- | :--- | :--- | :--- | :--- |
+| **Capacitive Touch Sensor Module** (TTP223) | Bio-Authentication Gating (Orb) | Digital Input | `gpio_init`, `gpio_set_dir(..., GPIO_IN)` | Power `VCC` from `3V3(OUT)`. Outputs `HIGH` (`3.3V`) when touched. |
+| **Roller Lever Limit Switch** | Endgame Detection (Maze End) | Digital Input | `gpio_init`, `gpio_set_dir(..., GPIO_IN)`, `gpio_pull_up` | Wire `COM` to `GND` and `NO` (Normally Open) to GPIO with internal pull-up (`ACTIVE_LEVEL = 0`). |
+| **Push Buttons** | System Reset / Testing | Digital Input | `gpio_init`, `gpio_set_dir(..., GPIO_IN)`, `gpio_pull_up` | Wire one leg to `GND` and the other leg to GPIO with internal pull-up (`ACTIVE_LEVEL = 0`). |
+| **I2C 1602 LCD Module** (`HW-61` / `PCF8574T`) | **MS_02 Sensor Verification (Option B)** | I2C Bus (`SDA`, `SCL`) | `hardware_i2c` (`i2c0` at `100 kHz`, Address `0x27`) | Only **4 wires** (`GND`, `VCC`, `SDA`, `SCL`). Adjust the blue potentiometer screw on the back if characters look faint/blocks. |
+| **2x DC TT Gear Motors + L298N H-Bridge** | Car Mobility (Left & Right Drive) | 2x PWM Outputs (`ENA`, `ENB`) + 4x Digital Outputs (`IN1`–`IN4`) | `hardware_pwm` (`~20 kHz`) + `pico_stdlib` (`gpio_put`) | **Remove ENA/ENB jumpers.** Common GND between battery holder and Pico. **Never connect L298N +5V to Pico!** |
+| **RGB LED Module** | Bio-Auth & Endgame Status (Red, Green, Blue) | 3x Digital Outputs (or PWM) | `pico_stdlib` (`gpio_put`) or `hardware_pwm` | Connects `R`, `G`, `B` to 3 GPIOs and `-`/`GND` to Ground (if Common Cathode module). |
+| **5V Buzzer** | 3-Second Auth-Loss Warning | Digital Output (or PWM) | `pico_stdlib` (`gpio_put`) or `hardware_pwm` | Triggered for 3s when hand leaves Capacitive Orb. |
+| **Electromagnet + Relay Module** | Reward Plate Release | 1x Digital Output (drives Relay `IN`) | `pico_stdlib` (`gpio_put`) | Pico GPIO drives Relay `IN` pin; Relay `COM`/`NO` switches battery power to the Electromagnet safely. |
+| **Micro Servo Motor** (SG90) | Reward Box Release (`90°` for 2s) | 50 Hz PWM Output (`1 ms`–`2 ms` pulse) | `hardware_pwm` | Power `VCC` (Red) from `VBUS` (`5V`), `GND` (Brown) to `GND`, Signal (Orange) to GPIO (`3.3V` PWM). |
+
+> **CRITICAL RP2040 / RP2350 ELECTRICAL RULE (From Tutorial 4):**
+> GPIO pins operate at **3.3 V logic** and are **NOT 5 V tolerant**. Always power digital sensors from the Pico's `3V3(OUT)` pin (Pin 36) so their signal pins never exceed 3.3 V.
+
+---
+
+## 4. Milestone 2 (`MS_02`) Specific Deliverables & Requirements
+
+Milestone 2 focuses on building the physical hardware core, writing modular **HAL Drivers (`.h` and `.c` pairs)** for every sensor and actuator, verifying them via test firmware, and designing a **MATLAB Stateflow Model** of the full system.
+
+### 4.1 Hardware & Embedded C Driver Tasks
+1. **Modular Driver Architecture:**
+   - Every sensor and actuator in the project must have its own `.h` and `.c` driver file pair inside the code directory.
+2. **Sensor Verification (Must implement at least one of the two methods):**
+   - **Method A (Actuator/LED Synchronization):**
+     - *Digital Sensors* (Capacitive Touch Orb, Limit Switch, Pushbuttons): Synchronize with corresponding LEDs that turn `ON` when the sensor is active and `OFF` when inactive.
+     - *Analog Sensors* (if any): Vary LED brightness via PWM proportionally to the analog sensor reading.
+   - **Method B (LCD Display):**
+     - Interface an LCD display with the microcontroller and display live sensory readings/states as LCD messages.
+3. **Actuator Verification:**
+   - Write functional dummy-control Embedded C code that exercises and varies the performance of **every actuator** through its driver (e.g., varying DC motor speeds & directions forward/reverse/stop, cycling RGB LED colors, toggling the Buzzer, toggling the Electromagnet, sweeping the Servo motor) to prove driver correctness.
+
+### 4.2 Modeling Task (MATLAB Stateflow)
+Create a Stateflow diagram (`MS_02_Team_49_Diagram.slx`) modeling the entire system and explicitly demonstrating:
+1. **Concurrency** (Parallel `AND` states running simultaneously, e.g., Bio-Authentication Monitoring, Mobility/Step Execution, Vision Verification, and UI/Display Manager).
+2. **Orthogonality** (Independent parallel subsystems that do not combinatorially explode state space).
+3. **Broadcasting** (Events/signals emitted from one orthogonal region triggering transitions in another, e.g., `AUTH_LOST`, `STEP_DONE`, `DESYNC_EVENT`, `END_REACHED`, `RESET_PRESSED`).
+4. **Hierarchy** (Superstates grouping substates cleanly, e.g., `Active_Gameplay` containing `Idle_Waiting`, `Moving_Step`, `Verifying_Vision`, `Desync_Recovery`, and `Endgame_Reward` containing `Drop_Plate`, `Reverse_Step`, `Rotate_Servo`).
+
+### 4.3 Submission Guidelines & Naming Conventions
+All deliverables must be placed inside a folder named `MS_02` in the GitHub repository:
+1. `MS_02_Team_49_Video.mp4` — 2-minute narrated video demonstrating all working sensors and actuators on the project body.
+2. `MS_02_Team_49_Code/` — Single folder containing all `.c`/`.h` source files and `CMakeLists.txt`.
+3. `MS_02_Team_49_Diagram.slx` — MATLAB Simulink/Stateflow model file.
+4. `MS_02_Prompts.txt` — Text file listing prompts used during coding/debugging (NOT entire chat histories).
+
+---
+
+## 5. Software Architecture & Coding Standards (Tutorial 4 Rules)
+
+### 5.1 Three-Layer Architecture
+```
++-------------------------------------------------------+
+|                   Application Layer                   |
+|                        main.c                         |
+|  (System behavior, test loops, state machine logic;   |
+|   NEVER touches registers, pin numbers, or polarity)  |
++-------------------------------------------------------+
+                           |
+                           v
++-------------------------------------------------------+
+|         HAL (Hardware Abstraction Layer)              |
+|   motor_driver, rgb_led_driver, buzzer_driver,        |
+|   cap_touch_sensor, limit_switch, electromagnet,      |
+|   servo_driver, lcd_driver  (.h and .c pairs)         |
++-------------------------------------------------------+
+                           |
+                           v
++-------------------------------------------------------+
+|        MCAL (Microcontroller Abstraction Layer)       |
+|   Pico SDK: pico/stdlib.h, hardware/pwm.h,            |
+|             hardware/adc.h, hardware/i2c.h            |
++-------------------------------------------------------+
+                           |
+                           v
++-------------------------------------------------------+
+|              RP2040 / RP2350 Registers                |
++-------------------------------------------------------+
+```
+
+### 5.2 Strict Driver Design Rules (From Tutorial 4)
+1. **Header (`.h`) — The Interface:**
+   - Always wrap in `#ifndef <MODULE>_H` / `#define <MODULE>_H` / `#endif` include guards.
+   - Define default board wiring pin macros wrapped in `#ifndef` so builds can override them if needed:
+     ```c
+     #ifndef LIMIT_SWITCH_PIN
+     #define LIMIT_SWITCH_PIN 18
+     #endif
+     ```
+   - Expose semantic function prototypes speaking in **domain meaning** (`is_triggered`, `motor_control(speed, forward)`, `rgb_set_color(...)`), NEVER raw voltages or duty cycles.
+2. **Implementation (`.c`) — The Internals:**
+   - Include its own `.h` first so the compiler verifies prototype consistency.
+   - Keep sensor polarity (`ACTIVE_LEVEL = 0` or `1`) and internal driver state (`static bool dir_forward;`) strictly private inside the `.c` file.
+   - Mark internal helper functions `static`.
+3. **RP2040 / Pico 2 W Technical Reference (Tutorial 4):**
+   - **GPIO:** `gpio_init(pin)`, `gpio_set_dir(pin, GPIO_OUT/GPIO_IN)`, `gpio_put(pin, val)`, `gpio_get(pin)`, `gpio_xor_mask(1u << pin)`, `gpio_pull_up(pin)`, `gpio_pull_down(pin)`.
+   - **ADC:** 12-bit SAR ADC (`0`–`4095`), $V_{\text{ref}} = 3.3\text{ V}$, $\text{LSB} \approx 0.81\text{ mV}$. Pins: `GP26` (`ADC0`), `GP27` (`ADC1`), `GP28` (`ADC2`). Requires `#include "hardware/adc.h"` and `hardware_adc` in `CMakeLists.txt`.
+   - **PWM:** 8 slices (`0`–`7`), 2 channels per slice (`A` and `B`).
+     - $\text{Slice} = \lfloor \text{GPIO} / 2 \rfloor \pmod 8$, Channel = `A` (even GPIO) or `B` (odd GPIO).
+     - Channels `A` and `B` on the **same slice share the same frequency (`TOP` and `DIV`)** but have independent duty cycles (`CC`).
+     - Formula:
+       $$f_{\text{PWM}} = \frac{f_{\text{sys}}}{\text{DIV} \times (\text{TOP} + 1)}, \quad D = \frac{\text{CC}}{\text{TOP} + 1}$$
+     - Note: With $\text{TOP} = 255$, $100\%$ duty cycle requires $\text{CC} = 256$ ($\text{TOP} + 1$).
+     - Setup sequence: `gpio_set_function(pin, GPIO_FUNC_PWM)` $\rightarrow$ `pwm_gpio_to_slice_num(pin)` $\rightarrow$ `pwm_set_wrap(slice, top)` $\rightarrow$ `pwm_set_clkdiv(slice, div)` $\rightarrow$ `pwm_set_gpio_level(pin, cc)` $\rightarrow$ `pwm_set_enabled(slice, true)`.
+   - **L298N H-Bridge Motor Safety:**
+     - Target PWM frequency: $\approx 20\text{ kHz}$ (above audible range, within L298N switching limits; e.g., $\text{TOP} = 255$, $\text{DIV} \approx 24.4$ at $125\text{ MHz}$ or scaled for `clock_get_hz(clk_sys)`).
+     - **Bridge Direction Flip Protection:** In `motor_control()`, whenever `forward != dir_forward`, always zero the PWM (`pwm_set_gpio_level(pin, 0)`) and wait `sleep_ms(1)` before flipping `IN1`/`IN2` to prevent shoot-through / electrical spikes. The application layer should also command a stop before reversing.
+
+---
+
+## 6. Official File Structure for Milestone 2 (`MS_02`)
+
+There are **two views** of the file structure to keep in mind:
+1. **Your Local Working Folder (`MS_02_Team_49`)** — where we write and compile the code in VS Code.
+2. **Your Final GitHub Submission Folder (`MS_02`)** — the exact layout the TAs require in the PDF on page 4.
+
+### 6.1 Local Workspace Structure (`MS_02_Team_49/`)
+To match the exact submission rule ("a single folder containing the developed C/C++ code as well as the accompanying `CMakeLists.txt` file"), it is best to keep all `.c`, `.h`, and `CMakeLists.txt` flat inside our project root (or inside `MS_02_Team_49_Code/`):
+
+```text
+MS_02_Team_49/
+├── claude.md                   # Project notes, wiring guide & context (not submitted)
+├── docs/                       # Course PDFs (not submitted)
+├── MS_02_Prompts.txt           # Prompts used during coding/debugging
+├── MS_02_Team_49_Diagram.slx   # MATLAB Stateflow diagram
+├── MS_02_Team_49_Video.mp4     # 2-minute hardware demo video
+│
+├── CMakeLists.txt              # Tells Pico SDK how to compile all .c files below
+├── main.c                      # Application layer: tests all sensors (on LCD + LEDs) & actuators
+│
+├── cap_touch_sensor.h          # [Sensor 1] Capacitive Touch Orb (Bio-Auth) interface
+├── cap_touch_sensor.c          # [Sensor 1] Capacitive Touch Orb implementation
+├── limit_switch.h              # [Sensor 2] Maze End Limit Switch interface
+├── limit_switch.c              # [Sensor 2] Maze End Limit Switch implementation
+├── button_driver.h             # [Sensor 3] Reset Pushbutton interface
+├── button_driver.c             # [Sensor 3] Reset Pushbutton implementation
+│
+├── lcd_driver.h                # [Display]  16x2 LCD Display interface (for Sensor Verification)
+├── lcd_driver.c                # [Display]  16x2 LCD Display implementation
+├── rgb_led_driver.h            # [Actuator 1] RGB Status LED interface
+├── rgb_led_driver.c            # [Actuator 1] RGB Status LED implementation
+├── buzzer_driver.h             # [Actuator 2] Warning Buzzer interface
+├── buzzer_driver.c             # [Actuator 2] Warning Buzzer implementation
+├── motor_driver.h              # [Actuator 3] 2x DC Motors (L298N H-Bridge) interface
+├── motor_driver.c              # [Actuator 3] 2x DC Motors (L298N H-Bridge) implementation
+├── electromagnet_driver.h      # [Actuator 4a] Electromagnet (Reward Drop) interface
+├── electromagnet_driver.c      # [Actuator 4a] Electromagnet (Reward Drop) implementation
+├── servo_driver.h              # [Actuator 4b] Servo Motor (Reward Box) interface
+└── servo_driver.c              # [Actuator 4b] Servo Motor (Reward Box) implementation
+```
+
+### 7. Complete Beginner-Friendly Pinout & Wiring Guide (Pico 2 W)
+
+### 7.1 Crucial Concept: "GP Number" vs. "Physical Pin Number"
+On the Raspberry Pi Pico 2 W, there are **40 physical metal legs (pins)** numbered `1` to `40` counter-clockwise around the board.
+- **In C Code (`#define`):** We ALWAYS use the **`GP` number** (e.g., `GP14` means write `14` in code).
+- **On the Breadboard (Wiring):** You count the physical leg (or read the label on the bottom of the Pico). For example, `GP14` is on **Physical Pin 19**.
+
+### 7.2 The Power & Ground Rails (Read Before Connecting Anything!)
+Your Pico 2 W has two different voltage output pins and several Ground (`GND`) pins:
+1. **`3V3(OUT)` (Physical Pin 36):** Outputs **3.3 Volts**.
+   - **Rule:** Connect ALL sensors (Capacitive Touch Orb, Limit Switch) here so they only send **3.3V** back to the Pico's inputs.
+2. **`VBUS` (Physical Pin 40):** Outputs **5 Volts** directly from your USB cable.
+   - **Rule:** Use `VBUS` ONLY to power 5V output devices that need 5V to shine/move (like your **16x2 LCD `VCC`/`BLA`** or a **Servo Motor**), as long as those devices never send a 5V signal back into a Pico GPIO pin!
+3. **`GND` (Physical Pins 3, 8, 13, 18, 23, 28, 33, 38):** Ground ($0\text{ V}$).
+   - **Rule:** All grounds in your circuit (Pico `GND`, Battery `-` negative wire on L298N, LCD `GND`, Sensor `GND`s) **MUST be connected together** on the breadboard's negative (`-`) rail. This is called **Common Ground**.
+
+---
+
+### 7.3 Master Pinout Table for Team 49 (`MS_02_Team_49`)
+
+Every pin below has been carefully chosen so that **PWM slices do not conflict** (for example, DC Motors run at $20\text{ kHz}$ on Slice 4, while the Servo runs at $50\text{ Hz}$ on Slice 7, and the Buzzer runs on Slice 6).
+
+| Subsystem / Component | Component Pin Label | Pico `GP` Number (Used in Code) | Pico Physical Leg (1–40) | PWM Slice / Peripheral | What to Connect & Beginner Wiring Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1. Capacitive Touch Orb** (TTP223) | `VCC`<br>`GND`<br>`I/O` (or `SIG`/`OUT`) | —<br>—<br>**`GP16`** | Pin 36 (`3V3`)<br>Any `GND`<br>**Pin 21** | Digital Input (`SIO`) | Power from `3V3`! When you touch the sensor, `I/O` goes HIGH (`3.3V`). |
+| **2. Maze End Limit Switch** | `COM` (Common)<br>`NO` (Normally Open) | —<br>**`GP17`** | Any `GND`<br>**Pin 22** | Digital Input + Internal Pull-Up | Uses internal pull-up resistor in code (`gpio_pull_up`). Reads `0` (LOW) when the car hits the switch. |
+| **3. Reset Pushbutton** | Leg 1<br>Leg 2 | —<br>**`GP18`** | Any `GND`<br>**Pin 24** | Digital Input + Internal Pull-Up | Same as Limit Switch: one leg to `GND`, other leg to `GP18`. |
+| **4. RGB LED** | `R` (Red leg)<br>`G` (Green leg)<br>`B` (Blue leg)<br>`Common` (Longest leg) | **`GP10`**<br>**`GP11`**<br>**`GP12`**<br>— | **Pin 14**<br>**Pin 15**<br>**Pin 16**<br>`GND` (Cathode) or `3V3` (Anode) | Slice 5A / Digital<br>Slice 5B / Digital<br>Slice 6A / Digital | Put a **$220\ \Omega$–$330\ \Omega$ resistor** in series with Red, Green, and Blue legs! |
+| **5. Warning Buzzer** | `+` (Positive / Long leg)<br>`-` (Negative / Short leg) | **`GP13`**<br>— | **Pin 17**<br>Any `GND` | Slice 6B (`PWM` or Digital) | Works for both Active Buzzer (DC HIGH) and Passive Buzzer (PWM tone). |
+| **6. L298N Motor Driver (Left Motor A)** | `ENA` (Remove jumper!)<br>`IN1`<br>`IN2` | **`GP8`**<br>**`GP6`**<br>**`GP7`** | **Pin 11**<br>**Pin 9**<br>**Pin 10** | **Slice 4A (`20 kHz` PWM)**<br>Digital Output<br>Digital Output | Remove the black plastic jumper on `ENA` and connect `ENA` to `GP8`. |
+| **7. L298N Motor Driver (Right Motor B)** | `ENB` (Remove jumper!)<br>`IN3`<br>`IN4` | **`GP9`**<br>**`GP19`**<br>**`GP20`** | **Pin 12**<br>**Pin 25**<br>**Pin 26** | **Slice 4B (`20 kHz` PWM)**<br>Digital Output<br>Digital Output | Remove the black plastic jumper on `ENB` and connect `ENB` to `GP9`. (`GP8` & `GP9` share Slice 4 at $20\text{ kHz}$!). |
+| **8a. Electromagnet** (via Relay/MOSFET module) | `VCC`<br>`GND`<br>`IN` / `SIG` | —<br>—<br>**`GP21`** | Pin 36 (`3V3`) or `VBUS`<br>Any `GND`<br>**Pin 27** | Digital Output | Controls the electromagnet that holds/drops the metallic reward plate. |
+| **8b. Reward Servo Motor** (SG90) | Red (`VCC`)<br>Brown/Black (`GND`)<br>Orange/Yellow (`SIG`) | —<br>—<br>**`GP15`** | Pin 40 (`VBUS` 5V)<br>Any `GND`<br>**Pin 20** | **Slice 7B (`50 Hz` PWM)** | Dedicated Slice 7 so its $50\text{ Hz}$ frequency never interferes with the $20\text{ kHz}$ DC motors! |
+| **9. Analog Sensor / Potentiometer** *(Optional Demo)* | Left Leg<br>Middle Leg (Wiper)<br>Right Leg | —<br>**`GP26` (`ADC0`)**<br>— | Pin 36 (`3V3`)<br>**Pin 31**<br>Any `GND` | `ADC0` (12-bit, `0..4095`) | Used if testing analog sensor reading on LCD or varying LED brightness. |
+
+---
+
+### 7.4 How to Wire Your 4-Pin I2C 1602 LCD (`HW-61` / `PCF8574T`)
+Your photo confirms you have the **`HW-61` I2C Backpack** with the **`PCF8574T`** chip soldered to the back! That means you only have **4 pins** to connect instead of 16:
+
+| I2C LCD Pin Label | Connect To on Pico | Physical Leg on Pico | Why? |
+| :---: | :--- | :---: | :--- |
+| **`GND`** | Any Pico **`GND`** (Breadboard `-` rail) | Pin **38** (or 3, 8, 13, 18, 23, 28) | Ground ($0\text{ V}$) |
+| **`VCC`** | Pico **`VBUS` (5V)** *(see note below)* | Pin **40** | Powers the LCD screen and blue backlight brightly |
+| **`SDA`** | Pico **`GP4` (`I2C0 SDA`)** | Pin **6** | I2C Data line |
+| **`SCL`** | Pico **`GP5` (`I2C0 SCL`)** | Pin **7** | I2C Clock line |
+
+> **Beginner Tip for the Blue Contrast Screw on the Back:**
+> On the black `HW-61` board in your photo, there is a **blue square with a metal cross screw**. That is the **contrast knob**!
+> When you power on the LCD for the first time, if the blue screen lights up but you see **no letters** (or only solid white boxes), gently turn that blue screw left or right with a small screwdriver until the text appears crisp and clear!
+> *(Also make sure the tiny black plastic cap stays on the 2 pins labeled `LED` on the side of the black board—yours already has it installed, which keeps the backlight turned ON).*
+
+---
+
+## 8. MATLAB Stateflow Model Blueprint (`MS_02_Team_49_Diagram.slx`)
+
+For Deliverable 2 (**Modeling Task**), your MATLAB Stateflow chart must explicitly show **Concurrency**, **Orthogonality**, **Broadcasting**, and **Hierarchy**. Here is the exact architecture to draw in Stateflow:
+
+### 8.1 Top-Level Orthogonal (Parallel `AND`) Superstates (Demonstrates *Concurrency* & *Orthogonality*)
+Draw the top-level chart split into **4 dashed parallel (`AND`) regions** running at the same time:
+
+1. **`Region 1: Bio_Authentication_Monitor` (Parallel `AND` State)**
+   - Continuously checks `orb_sensor`.
+   - **Substates (Hierarchy):**
+     - `Orb_Inactive`: Entry sets `RGB = RED`; on transition from `Orb_Active`, enters `Warning_Buzzer_On` (`buzzer = 1`) for `after(3, sec)` then `Warning_Buzzer_Off` (`buzzer = 0`), and **broadcasts** event `send(EV_AUTH_LOST)`.
+     - `Orb_Active`: Entry sets `RGB = GREEN`, `buzzer = 0`, and **broadcasts** event `send(EV_AUTH_OK)`.
+
+2. **`Region 2: Game_And_Mobility_Controller` (Parallel `AND` State)**
+   - **Substates (Hierarchy):**
+     - **`Phase1_Keypad_Lock`** (Initial State):
+       - Waits for `start_pressed`.
+       - If `code == 4915` $\rightarrow$ transitions to superstate **`Active_Maze_Navigation`** and broadcasts `send(EV_MAZE_UNLOCKED)`.
+       - If `code != 4915` $\rightarrow$ stays in `Access_Denied` (`ui_msg = "CODE INVALID: ACCESS DENIED"`).
+     - **`Active_Maze_Navigation` (Hierarchical Superstate):**
+       - Guarded by bio-authentication (`in(Bio_Authentication_Monitor.Orb_Active)`).
+       - Contains child states:
+         - `Idle_Ready`: Waits for directional arrow (`cmd_dir`). If `Orb_Inactive`, displays `"AUTHENTICATION FAILED..."`. If `Orb_Active`, transitions to `Executing_Step`.
+         - `Executing_Step`: Drives motors (`motor_left`, `motor_right`) for 1 grid step and updates `virtual_cell`. When step finishes, **broadcasts** `send(EV_STEP_COMPLETED)` and transitions to `Wait_Vision_Check`.
+         - `Wait_Vision_Check`: Waits for broadcast event from Region 3 (`EV_VISION_SYNCED`, `EV_VISION_DESYNC`, or `EV_CAR_HIDDEN`).
+         - `Desync_Pause`: Snaps `virtual_cell = camera_cell`, pauses movement for `after(1, sec)`, then returns to `Idle_Ready`.
+         - `Marker_Lost_Pause`: Pauses movement until `marker_visible == true`.
+     - **`Phase4_Endgame_Reward` (Hierarchical Superstate):**
+       - Entered when `limit_switch == 1 && camera_cell == END_CELL` (or on broadcast `EV_ENDGAME_VERIFIED`).
+       - Child states:
+         - `Stop_And_Release`: Stops motors, sets `RGB = BLUE`, deactivates `electromagnet = 0` (and/or rotates `servo = 90` for `after(2, sec)`).
+         - `Step_Back_Reveal`: Moves car 1 step backward (`motor_reverse`) to reveal the dropped reward plate.
+         - `Victory_Complete`: Displays `"You have successfully completed the maze!"`.
+     - **Global Reset Transition:** From `Active_Maze_Navigation` or `Phase4_Endgame_Reward`, when `reset_button == 1` (broadcast `EV_RESET`), re-energizes `electromagnet = 1`, resets `virtual_cell = START_CELL`, and returns to `Phase1_Keypad_Lock`.
+
+3. **`Region 3: Vision_Verification_AI` (Parallel `AND` State)**
+   - Listens for broadcasted event `EV_STEP_COMPLETED` from Region 2.
+   - **Substates (Hierarchy):**
+     - `Vision_Idle`: Waiting for `EV_STEP_COMPLETED`.
+     - `Evaluating_ArUco`:
+       - If `!marker_visible` $\rightarrow$ `ui_status = "car NOT VISIBLE"`, **broadcasts** `send(EV_CAR_HIDDEN)`.
+       - Else if `camera_cell != virtual_cell` $\rightarrow$ `ui_status = "DESYNC DETECTED"`, **broadcasts** `send(EV_VISION_DESYNC)`.
+       - Else if `camera_cell == END_CELL && limit_switch == 1` $\rightarrow$ **broadcasts** `send(EV_ENDGAME_VERIFIED)`.
+       - Else (`camera_cell == virtual_cell`) $\rightarrow$ `ui_status = "SYNCED"`, **broadcasts** `send(EV_VISION_SYNCED)`.
+
+4. **`Region 4: Hardware_Display_Feedback` (Parallel `AND` State)**
+   - Updates the Web UI / 16x2 LCD messages based on broadcasted events (`EV_AUTH_OK`, `EV_AUTH_LOST`, `EV_VISION_SYNCED`, `EV_VISION_DESYNC`, `EV_ENDGAME_VERIFIED`, `EV_RESET`).
+
+### 8.2 Summary of Where the 4 Required Concepts Appear (For Your Video Narration)
+- **Concurrency:** All 4 dashed `AND` regions (`Bio_Authentication_Monitor`, `Game_And_Mobility_Controller`, `Vision_Verification_AI`, `Hardware_Display_Feedback`) execute simultaneously.
+- **Orthogonality:** The Capacitive Orb authentication state machine (`Orb_Active` / `Orb_Inactive`) is completely independent from the car's navigation state machine, avoiding state explosion.
+- **Broadcasting:** Events like `EV_STEP_COMPLETED`, `EV_VISION_DESYNC`, `EV_AUTH_LOST`, and `EV_ENDGAME_VERIFIED` are broadcast from one parallel region to trigger transitions in another.
+- **Hierarchy:** Superstates like `Active_Maze_Navigation` (containing `Idle_Ready`, `Executing_Step`, `Wait_Vision_Check`, `Desync_Pause`) and `Phase4_Endgame_Reward` (containing `Stop_And_Release`, `Step_Back_Reveal`, `Victory_Complete`) group related substates cleanly and share a single high-level `EV_RESET` transition back to `Phase1_Keypad_Lock`.
+
+

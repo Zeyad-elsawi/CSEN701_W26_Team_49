@@ -1,0 +1,40 @@
+#ifndef SERVO_DRIVER_H
+#define SERVO_DRIVER_H
+
+#include <stdint.h>
+#include "pico/stdlib.h"
+
+/*
+ * ============================================================================
+ * MICRO SERVO MOTOR DRIVER (SG90 - Reward Box Release: 90 deg for 2s)
+ * ============================================================================
+ * WIRING TO PICO W / 2 W:
+ *   - Red wire (VCC)          -> Pico VBUS (5V, Physical Pin 40)
+ *   - Brown/Black wire (GND)  -> Pico GND  (Any GND pin)
+ *   - Orange/Yellow (Signal)  -> Pico GP15 (Physical Pin 20, PWM Slice 7B)
+ *
+ * PWM MATH (Tutorial 4):
+ *   Standard hobby servos expect a 50 Hz PWM signal (20 ms period = 20,000 us):
+ *     -   0 deg -> ~1000 us (1.0 ms) pulse
+ *     -  90 deg -> ~1500 us (1.5 ms) pulse
+ *     - 180 deg -> ~2000 us (2.0 ms) pulse
+ *   By setting the PWM clock to 1 MHz (1 tick = 1 us) and TOP = 19999 (20,000 us),
+ *   the compare value CC equals the pulse width directly in microseconds!
+ * ============================================================================
+ */
+
+#ifndef SERVO_PIN
+#define SERVO_PIN 15  /* GP15 is PWM Slice 7, Channel B */
+#endif
+
+/* Initialize the servo PWM slice at 50 Hz and move to 0 degrees (closed) */
+void servo_init(uint pin);
+
+/* Set the servo angle between 0 and 180 degrees */
+void servo_set_angle(uint pin, uint8_t angle_deg);
+
+/* Execute the project Reward Logic: rotate to 90 deg for 2 seconds, then return to 0 deg */
+void servo_release_reward(uint pin);
+
+#endif /* SERVO_DRIVER_H */
+
