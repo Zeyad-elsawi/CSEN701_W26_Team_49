@@ -192,6 +192,7 @@ int main(void)
     uint8_t  actuator_stage    = 0;
     uint32_t next_stage_ms     = now_ms();
     uint32_t last_lcd_init_ms  = now_ms();
+    uint32_t last_diag_ms      = now_ms();
     bool     buzzer_warning_on = false;
     uint32_t buzzer_off_ms     = 0;
 
@@ -218,6 +219,20 @@ int main(void)
         bool orb_active    = cap_touch_is_active(CAP_TOUCH_PIN);
         bool limit_hit     = limit_switch_is_triggered(LIMIT_SWITCH_PIN);
         bool reset_pressed = button_is_pressed(RESET_BUTTON_PIN);
+
+        /* Raw diagnostic heartbeat every 1s: proves the firmware is alive and
+         * shows the RAW pin levels so wiring problems are visible even if the
+         * LCD/buzzer/motor never visibly react. */
+        if ((int32_t)(t - last_diag_ms) >= 1000) {
+            last_diag_ms = t;
+            printf("[DIAG] t=%lums GP%d(touch)=%d GP%d(limit)=%d GP%d(reset)=%d "
+                   "orb_active=%d limit_hit=%d reset_pressed=%d\n",
+                   (unsigned long)t,
+                   CAP_TOUCH_PIN, gpio_get(CAP_TOUCH_PIN),
+                   LIMIT_SWITCH_PIN, gpio_get(LIMIT_SWITCH_PIN),
+                   RESET_BUTTON_PIN, gpio_get(RESET_BUTTON_PIN),
+                   orb_active, limit_hit, reset_pressed);
+        }
 
         /* ====================================================================
          * PART 2: BIO-AUTHENTICATION GATING (Touch Sensor GP15 Controls All!)

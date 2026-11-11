@@ -1,6 +1,7 @@
 #include "lcd_driver.h"
 #include "hardware/i2c.h"
 #include <string.h>
+#include <stdio.h>
 
 /* PCF8574 Pin Mapping to HD44780 LCD:
  * P0 = RS, P1 = RW, P2 = E, P3 = Backlight, P4..P7 = D4..D7
@@ -59,13 +60,20 @@ void lcd_init(void)
     if (i2c_read_timeout_us(i2c0, 0x27, &dummy, 1, false, LCD_I2C_TIMEOUT_US) >= 0) {
         active_i2c_addr = 0x27;
         lcd_connected   = true;
+        printf("[LCD] Found PCF8574T backpack at I2C address 0x27 on GP%d/GP%d.\n",
+               LCD_I2C_SDA_PIN, LCD_I2C_SCL_PIN);
     } else if (i2c_read_timeout_us(i2c0, 0x3F, &dummy, 1, false, LCD_I2C_TIMEOUT_US) >= 0) {
         active_i2c_addr = 0x3F;
         lcd_connected   = true;
+        printf("[LCD] Found PCF8574AT backpack at I2C address 0x3F on GP%d/GP%d.\n",
+               LCD_I2C_SDA_PIN, LCD_I2C_SCL_PIN);
     } else {
         /* Fallback: still attempt writes to default 0x27 with non-blocking timeout */
         active_i2c_addr = LCD_I2C_ADDR;
         lcd_connected   = true;
+        printf("[LCD] WARNING: No ACK from 0x27 or 0x3F on GP%d (SDA)/GP%d (SCL)! "
+               "Check wiring, power, and common ground. Writes will be sent blindly.\n",
+               LCD_I2C_SDA_PIN, LCD_I2C_SCL_PIN);
     }
 
     /* HD44780 4-bit initialization sequence */
