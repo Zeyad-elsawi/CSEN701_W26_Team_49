@@ -14,10 +14,11 @@
  *   - Orange/Yellow (Signal)  -> Pico GP15 (Physical Pin 20, PWM Slice 7B)
  *
  * PWM MATH (Tutorial 4):
- *   Standard hobby servos expect a 50 Hz PWM signal (20 ms period = 20,000 us):
- *     -   0 deg -> ~1000 us (1.0 ms) pulse
- *     -  90 deg -> ~1500 us (1.5 ms) pulse
- *     - 180 deg -> ~2000 us (2.0 ms) pulse
+ *   Hobby servos expect a 50 Hz PWM signal (20 ms period = 20,000 us).
+ *   SG90 pulse range used by this driver:
+ *     -   0 deg -> ~ 500 us (0.5 ms) pulse
+ *     -  90 deg -> ~1450 us (1.45 ms) pulse
+ *     - 180 deg -> ~2400 us (2.4 ms) pulse
  *   By setting the PWM clock to 1 MHz (1 tick = 1 us) and TOP = 19999 (20,000 us),
  *   the compare value CC equals the pulse width directly in microseconds!
  * ============================================================================
