@@ -11,7 +11,7 @@
  * WIRING TO PICO W / 2 W:
  *   - Red wire (VCC)          -> Pico VBUS (5V, Physical Pin 40)
  *   - Brown/Black wire (GND)  -> Pico GND  (Any GND pin)
- *   - Orange/Yellow (Signal)  -> Pico GP15 (Physical Pin 20, PWM Slice 7B)
+ *   - Orange/Yellow (Signal)  -> Pico GP17 (Physical Pin 22, PWM Slice 0B)
  *
  * PWM MATH (Tutorial 4):
  *   Hobby servos expect a 50 Hz PWM signal (20 ms period = 20,000 us).
@@ -25,7 +25,7 @@
  */
 
 #ifndef SERVO_PIN
-#define SERVO_PIN 16  /* GP16 is PWM Slice 0, Channel A */
+#define SERVO_PIN 17  /* GP17 is PWM Slice 0, Channel B */
 #endif
 
 /* Initialize the servo PWM slice at 50 Hz and move to 0 degrees (closed) */

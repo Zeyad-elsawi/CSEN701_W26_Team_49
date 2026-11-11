@@ -10,7 +10,7 @@
  * ============================================================================
  * WIRING TO PICO W / 2 W:
  *   - COM (Common terminal)        -> Pico GND (Any GND pin)
- *   - NO  (Normally Open terminal) -> Pico GP17 (Physical Pin 22)
+ *   - NO  (Normally Open terminal) -> Pico GP16 (Physical Pin 21)
  *   - NC  (Normally Closed)        -> Leave unconnected
  *
  * NOTE: Internal pull-up resistor is enabled in software, so you do NOT need
@@ -19,7 +19,7 @@
  */
 
 #ifndef LIMIT_SWITCH_PIN
-#define LIMIT_SWITCH_PIN 17
+#define LIMIT_SWITCH_PIN 16
 #endif
 
 /* Initialize the limit switch pin with internal pull-up resistor */
