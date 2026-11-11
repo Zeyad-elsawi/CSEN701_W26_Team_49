@@ -166,25 +166,32 @@ int main(void)
     servo_init(SERVO_PIN);
 
     /* Welcome Banner & All-Connected Hardware Self-Test on Boot */
-    lcd_update_line(0, "Team 49 - MS_02");
-    lcd_update_line(1, "1.TEST LED 7,8,9");
+    lcd_print_line(0, "Team 49 - MS_02");
+    lcd_print_line(1, "1.TEST LED 7,8,9");
     rgb_led_set_color(RGB_COLOR_RED);   /* GP7 ON */
-    sleep_ms(400);
+    sleep_ms(500);
     rgb_led_set_color(RGB_COLOR_GREEN); /* GP8 ON */
-    sleep_ms(400);
+    sleep_ms(500);
     rgb_led_set_color(RGB_COLOR_BLUE);  /* GP9 ON */
-    sleep_ms(400);
+    sleep_ms(500);
     rgb_led_set_color(RGB_COLOR_WHITE); /* GP7 + GP8 + GP9 ALL ON */
-    sleep_ms(400);
+    sleep_ms(500);
 
-    lcd_update_line(1, "2.TEST BUZZ GP6");
-    buzzer_beep_ms(BUZZER_PIN, 120);
+    lcd_print_line(1, "2.TEST BUZZ GP6");
+    buzzer_beep_ms(BUZZER_PIN, 150);
     sleep_ms(100);
-    buzzer_beep_ms(BUZZER_PIN, 120);
+    buzzer_beep_ms(BUZZER_PIN, 150);
     sleep_ms(300);
 
+    /* Quick 1-second motor self-test on boot so you see H-bridge work immediately */
+    lcd_print_line(1, "3.TEST MOT GP2-5");
+    car_move_forward(MOTOR_SPEED_MAX);
+    sleep_ms(600);
+    car_stop();
+
     uint8_t  actuator_stage    = 0;
-    uint32_t next_stage_ms     = now_ms();   /* run Stage 0 immediately */
+    uint32_t next_stage_ms     = now_ms();
+    uint32_t last_lcd_init_ms  = now_ms();
     bool     buzzer_warning_on = false;
     uint32_t buzzer_off_ms     = 0;
 
@@ -196,6 +203,15 @@ int main(void)
     while (true) {
         uint32_t t = now_ms();
 
+        /*
+         * If the user turned on the external 5V switch AFTER the Pico booted,
+         * re-initialize the I2C LCD every 5 seconds so it wakes up automatically!
+         */
+        if ((int32_t)(t - last_lcd_init_ms) >= 5000) {
+            lcd_init();
+            last_lcd_init_ms = t;
+        }
+
         /* ====================================================================
          * PART 1: READ ALL SENSORS THROUGH THEIR HAL DRIVERS
          * ==================================================================== */
@@ -204,18 +220,23 @@ int main(void)
         bool reset_pressed = button_is_pressed(RESET_BUTTON_PIN);
 
         /* ====================================================================
-         * PART 2: VERIFY SENSORS VIA OPTION A (LEDs + BUZZER) & OPTION B (LCD)
+         * PART 2: BIO-AUTHENTICATION GATING (Touch Sensor GP15 Controls All!)
          * ==================================================================== */
-
-        /* Orb: hand removed -> 3-second buzzer warning; hand placed -> silence */
-        if (prev_orb_active && !orb_active) {
+        if (!prev_orb_active && orb_active) {
+            /* Hand just placed on Touch Sensor (GP15) */
+            buzzer_off(BUZZER_PIN);
+            buzzer_warning_on = false;
+            buzzer_beep_ms(BUZZER_PIN, 60); /* Short confirmation chirp */
+            next_stage_ms = t;              /* Start motor stage immediately */
+            printf("[Sensor Event] Orb TOUCHED -> Green LED (GP8) + Motors ENABLED!\n");
+        } else if (prev_orb_active && !orb_active) {
+            /* Hand just removed from Touch Sensor (GP15) -> Stop Motors, Red LED, 3s Buzzer */
+            car_stop();
             buzzer_on(BUZZER_PIN);
             buzzer_warning_on = true;
             buzzer_off_ms = t + BUZZER_WARNING_MS;
-            printf("[Sensor Event] Orb released -> Red LED + 3s Buzzer Warning!\n");
-        } else if (orb_active && buzzer_warning_on) {
-            buzzer_off(BUZZER_PIN);
-            buzzer_warning_on = false;
+            lcd_print_line(1, "ORB OFF->STOPPED");
+            printf("[Sensor Event] Orb RELEASED -> Motors STOP + Red LED (GP7) + 3s Buzzer (GP6)!\n");
         }
         prev_orb_active = orb_active;
 
@@ -224,7 +245,7 @@ int main(void)
             buzzer_warning_on = false;
         }
 
-        /* RGB status: BLUE (limit switch) > GREEN (orb touched) > RED (orb released) */
+        /* RGB status: BLUE (limit switch) > GREEN (orb touched GP8) > RED (orb released GP7) */
         if (limit_hit) {
             rgb_led_set_color(RGB_COLOR_BLUE);
         } else if (orb_active) {
@@ -239,13 +260,11 @@ int main(void)
                  orb_active    ? "ON " : "OFF",
                  limit_hit     ? "HIT" : "CLR",
                  reset_pressed ? "1"   : "0");
-        lcd_update_line(0, sensor_line);
+        lcd_print_line(0, sensor_line);
 
         /* ====================================================================
          * PART 3: INTERACTIVE SENSOR EVENTS (Reset Button & Limit Switch)
          * ==================================================================== */
-
-        /* Reset Button (rising edge) -> project-style reset of all actuators */
         if (reset_pressed && !prev_reset_pressed) {
             car_stop();
             electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
@@ -253,31 +272,30 @@ int main(void)
             if (!buzzer_warning_on) {
                 buzzer_beep_ms(BUZZER_PIN, 80);
             }
-            lcd_update_line(1, "RESET -> START!");
-            printf("[Sensor Event] Reset Button Pressed -> Re-energized EM, Servo 0 deg\n");
+            lcd_print_line(1, "RESET -> START!");
             actuator_stage = 0;
-            next_stage_ms  = t + STAGE_PERIOD_MS; /* show the reset message first */
+            next_stage_ms  = t + STAGE_PERIOD_MS;
         }
         prev_reset_pressed = reset_pressed;
 
-        /* Limit Switch (rising edge) -> endgame reward release */
         if (limit_hit && !prev_limit_hit) {
             car_stop();
             electromagnet_release(ELECTROMAGNET_RELAY_PIN);
             servo_set_angle(SERVO_PIN, 90);
-            lcd_update_line(1, "WIN! EM:0 SRV:90");
-            printf("[Sensor Event] Limit Switch Triggered -> Motors STOP, Reward Released!\n");
+            lcd_print_line(1, "WIN! EM:0 SRV:90");
         }
         prev_limit_hit = limit_hit;
 
         /* ====================================================================
-         * PART 4: DUMMY-CONTROL & VARY ACTUATOR PERFORMANCE (every 2.5 s)
-         *         Paused while the limit switch is held (car "at the END cell").
+         * PART 4: ACTUATOR DUMMY-CONTROL (Runs while Touch Sensor GP15 is held!)
          * ==================================================================== */
-        if (!limit_hit && (int32_t)(t - next_stage_ms) >= 0) {
+        if (orb_active && !limit_hit && (int32_t)(t - next_stage_ms) >= 0) {
             run_actuator_stage(actuator_stage, buzzer_warning_on);
             actuator_stage = (uint8_t)((actuator_stage + 1u) % NUM_ACTUATOR_STAGES);
             next_stage_ms = t + STAGE_PERIOD_MS;
+        } else if (!orb_active && !limit_hit) {
+            car_stop();
+            lcd_print_line(1, "TOUCH GP15->MOVE");
         }
 
         sleep_ms(LOOP_PERIOD_MS);
