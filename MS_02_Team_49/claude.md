@@ -335,9 +335,41 @@ Draw the top-level chart split into **4 dashed parallel (`AND`) regions** runnin
    - Updates the Web UI / 16x2 LCD messages based on broadcasted events (`EV_AUTH_OK`, `EV_AUTH_LOST`, `EV_VISION_SYNCED`, `EV_VISION_DESYNC`, `EV_ENDGAME_VERIFIED`, `EV_RESET`).
 
 ### 8.2 Summary of Where the 4 Required Concepts Appear (For Your Video Narration)
-- **Concurrency:** All 4 dashed `AND` regions (`Bio_Authentication_Monitor`, `Game_And_Mobility_Controller`, `Vision_Verification_AI`, `Hardware_Display_Feedback`) execute simultaneously.
+- **Concurrency:** All 4 dashed `AND` regions (`Bio_Auth_Gating`, `Maze_And_Mobility_Controller`, `Vision_Position_Verification_AI`, `Display_And_UI_Feedback`) execute simultaneously.
 - **Orthogonality:** The Capacitive Orb authentication state machine (`Orb_Active` / `Orb_Inactive`) is completely independent from the car's navigation state machine, avoiding state explosion.
-- **Broadcasting:** Events like `EV_STEP_COMPLETED`, `EV_VISION_DESYNC`, `EV_AUTH_LOST`, and `EV_ENDGAME_VERIFIED` are broadcast from one parallel region to trigger transitions in another.
-- **Hierarchy:** Superstates like `Active_Maze_Navigation` (containing `Idle_Ready`, `Executing_Step`, `Wait_Vision_Check`, `Desync_Pause`) and `Phase4_Endgame_Reward` (containing `Stop_And_Release`, `Step_Back_Reveal`, `Victory_Complete`) group related substates cleanly and share a single high-level `EV_RESET` transition back to `Phase1_Keypad_Lock`.
+- **Broadcasting:** Events like `EV_STEP_DONE`, `EV_DESYNC`, `EV_AUTH_LOST`, and `EV_ENDGAME` are broadcast from one parallel region to trigger transitions in another.
+- **Hierarchy:** Superstates like `Active_Gameplay` (containing `Idle_Ready`, `Executing_Step`, `Wait_Vision_Verify`, `Desync_Recovery`) and `Phase4_Endgame_Reward` (containing `Release_Reward`, `Step_Back_Reveal`, `Maze_Completed`) group related substates cleanly and share a single high-level `EV_RESET` transition back to `Phase1_Keypad_Lock`.
+
+### 8.3 How to Generate `MS_02_Team_49_Diagram.slx` Automatically in 5 Seconds
+We have created an automated MATLAB script [create_stateflow_diagram.m](file:///c:/Users/Zeyad%20Elsawi/Desktop/Embedded/MS_02_Team_49/create_stateflow_diagram.m) in `MS_02_Team_49/`:
+1. Open **MATLAB** (or **MATLAB Online** at https://matlab.mathworks.com with your university account).
+2. Open `create_stateflow_diagram.m` and press **Run**.
+3. It automatically builds the entire Simulink + Stateflow model with all 4 parallel regions, hierarchical superstates, inputs/outputs, and broadcast events, and saves both **`MS_02_Team_49_Diagram.slx`** and **`MS_02_Team_t_Diagram.slx`**!
+
+---
+
+## 9. 2-Minute Video Narration Script (`MS_02_Team_49_Video.mp4`)
+
+The Milestone 2 PDF states:
+> *"1. A 2-minute video to demonstrate the working components, both sensors and actuators. You are not required to have the system in a complete state in this milestone. (please narrate and comment on the results). Name the video (`MS_02_Team_t_Video.mp4`)."*
+
+Here is a step-by-step script you can follow while recording your 2-minute video:
+
+1. **[0:00 – 0:20] Introduction & Architecture:**
+   - *"Hello, we are Team 49 presenting Milestone 2 for Project 3: Logic Grid Car on the Raspberry Pi Pico 2 W. We implemented a modular 3-layer HAL driver architecture where each sensor and actuator has its own `.h` and `.c` driver file pair."*
+2. **[0:20 – 0:55] Sensor Verification (LCD Option B + LED Option A):**
+   - **Touch Sensor (`GP15`) + RGB LED (`GP7, GP8, GP9`) + Buzzer (`GP6`):**
+     - Place your finger on the **Capacitive Touch Sensor (`GP15`)**: *"When we touch the Capacitive Orb sensor, our `cap_touch_sensor` driver reads active, the I2C LCD (`GP0/GP1`) updates Row 0 to `O:ON`, and the RGB LED turns Green."*
+     - Remove your finger: *"When we remove our hand, the LCD updates to `O:OFF`, the RGB LED turns Red, and the Buzzer on `GP6` sounds for 3 seconds as an authentication-loss warning."*
+   - **Limit Switch (`GP17`) & Reset Button (`GP18`):**
+     - Press the **Limit Switch (`GP17`)**: *"When the car hits the Maze End Limit Switch, the LCD shows `L:HIT`, the RGB LED turns Blue, the motors immediately stop, the electromagnet releases, and the reward servo rotates to 90 degrees."*
+     - Press the **Reset Button (`GP18`)**: *"Pressing the Reset button shows `R:1` on the LCD, re-energizes the electromagnet, returns the servo to 0 degrees, and restarts the test sequence."*
+3. **[0:55 – 1:35] Actuator Verification (Dummy Control & Performance Variation):**
+   - Point to the **2WD Car Motors (`GP2–GP5` on L298N)**, **Servo (`GP16`)**, and **Electromagnet Relay (`GP21`)**:
+   - *"Our `main.c` verification loop automatically varies the performance of each actuator every 2.5 seconds and displays the current stage on Row 1 of the LCD: driving the motors forward at 100% speed, stopping with 1 ms dead-time protection before reversing at 50% speed, pivoting left and right at 70% speed, sweeping the servo motor from 0 to 45, 90, and 180 degrees, and toggling the electromagnet relay between Hold and Release."*
+4. **[1:35 – 2:00] Stateflow Diagram Overview:**
+   - Show `MS_02_Team_49_Diagram.slx` on your screen:
+   - *"Finally, here is our MATLAB Stateflow model demonstrating Concurrency and Orthogonality across 4 parallel AND regions (Bio-Authentication, Mobility Controller, Vision Verification, and UI Display), Hierarchy inside the Active Gameplay and Endgame Reward superstates, and Event Broadcasting (`EV_STEP_DONE`, `EV_DESYNC`, `EV_AUTH_LOST`, `EV_ENDGAME`) to synchronize the subsystems."*
+
 
 
