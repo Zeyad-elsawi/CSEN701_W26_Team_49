@@ -11,10 +11,17 @@
 #define LCD_CHARACTER 0x01
 
 static uint8_t active_i2c_addr = LCD_I2C_ADDR;
+static bool    lcd_connected   = false;
+
+/* Timeout per I2C byte transfer (2000 us = 2 ms) so main.c NEVER hangs if LCD is unplugged */
+#define LCD_I2C_TIMEOUT_US 2000
 
 static void lcd_i2c_write_byte(uint8_t val)
 {
-    i2c_write_blocking(i2c0, active_i2c_addr, &val, 1, false);
+    if (!lcd_connected) {
+        return;
+    }
+    i2c_write_timeout_us(i2c0, active_i2c_addr, &val, 1, false, LCD_I2C_TIMEOUT_US);
 }
 
 static void lcd_pulse_enable(uint8_t val)
@@ -47,12 +54,18 @@ void lcd_init(void)
 
     sleep_ms(50); /* Wait for LCD power-up */
 
-    /* Auto-detect whether backpack is at 0x27 (PCF8574T) or 0x3F (PCF8574AT) */
+    /* Auto-detect whether backpack is at 0x27 (PCF8574T) or 0x3F (PCF8574AT) with safe timeout */
     uint8_t dummy;
-    if (i2c_read_blocking(i2c0, 0x27, &dummy, 1, false) >= 0) {
+    if (i2c_read_timeout_us(i2c0, 0x27, &dummy, 1, false, LCD_I2C_TIMEOUT_US) >= 0) {
         active_i2c_addr = 0x27;
-    } else if (i2c_read_blocking(i2c0, 0x3F, &dummy, 1, false) >= 0) {
+        lcd_connected   = true;
+    } else if (i2c_read_timeout_us(i2c0, 0x3F, &dummy, 1, false, LCD_I2C_TIMEOUT_US) >= 0) {
         active_i2c_addr = 0x3F;
+        lcd_connected   = true;
+    } else {
+        /* Fallback: still attempt writes to default 0x27 with non-blocking timeout */
+        active_i2c_addr = LCD_I2C_ADDR;
+        lcd_connected   = true;
     }
 
     /* HD44780 4-bit initialization sequence */

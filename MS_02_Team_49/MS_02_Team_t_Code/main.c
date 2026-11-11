@@ -68,8 +68,12 @@ int main(void)
 
     uint32_t tick_count = 0;
     uint8_t  actuator_stage = 0;
-    bool     prev_orb_active = true;
-    uint32_t buzzer_off_tick = 0;
+
+    /* Initialize previous sensor states from actual hardware so buzzer does not false-trigger at boot */
+    bool     prev_orb_active    = cap_touch_is_active(CAP_TOUCH_PIN);
+    bool     prev_limit_hit     = limit_switch_is_triggered(LIMIT_SWITCH_PIN);
+    bool     prev_reset_pressed = button_is_pressed(RESET_BUTTON_PIN);
+    uint32_t buzzer_off_tick    = 0;
 
     while (true) {
         /* ====================================================================
@@ -89,6 +93,7 @@ int main(void)
             /* Hand on Capacitive Orb -> RGB turns GREEN */
             rgb_led_set_color(RGB_COLOR_GREEN);
             buzzer_off(BUZZER_PIN);
+            buzzer_off_tick = 0;
         } else {
             /* Hand removed from Orb -> RGB turns RED */
             rgb_led_set_color(RGB_COLOR_RED);
@@ -97,6 +102,7 @@ int main(void)
             if (prev_orb_active && !orb_active) {
                 buzzer_on(BUZZER_PIN);
                 buzzer_off_tick = tick_count + 30; /* 30 * 100ms = 3.0 seconds */
+                printf("[Sensor Event] Orb released -> Red LED + 3s Buzzer Warning!\n");
             }
         }
         prev_orb_active = orb_active;
@@ -115,25 +121,54 @@ int main(void)
                  reset_pressed ? "1"   : "0");
         lcd_print_line(0, sensor_line);
 
+        /* Interactive Reset Button Check (Rising Edge) */
+        if (reset_pressed && !prev_reset_pressed) {
+            car_stop();
+            electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
+            servo_set_angle(SERVO_PIN, 0);
+            buzzer_beep_ms(BUZZER_PIN, 80);
+            actuator_stage = 0;
+            lcd_print_line(1, "RESET -> START!");
+            printf("[Sensor Event] Reset Button Pressed -> Re-energized EM, Servo 0 deg\n");
+        }
+        prev_reset_pressed = reset_pressed;
+
+        /* Interactive Endgame Limit Switch Check */
+        if (limit_hit) {
+            if (!prev_limit_hit) {
+                car_stop();
+                electromagnet_release(ELECTROMAGNET_RELAY_PIN);
+                servo_set_angle(SERVO_PIN, 90);
+                lcd_print_line(1, "WIN! EM:0 SRV:90");
+                printf("[Sensor Event] Limit Switch Triggered -> Motors STOP, Reward Released!\n");
+            }
+            prev_limit_hit = true;
+            tick_count++;
+            sleep_ms(100);
+            continue;
+        }
+        prev_limit_hit = false;
+
         /* ====================================================================
          * PART 3: DUMMY-CONTROL & VARY ACTUATOR PERFORMANCE (Every 2.5 seconds)
          * ==================================================================== */
         if (tick_count % 25 == 0) {
             switch (actuator_stage) {
                 case 0:
-                    /* Motors Forward at Full Speed (255), Electromagnet Holding */
+                    /* Motors Forward at Full Speed (255), Electromagnet Holding, Servo 0 deg */
                     electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
                     servo_set_angle(SERVO_PIN, 0);
                     car_move_forward(255);
                     lcd_print_line(1, "MOT:FWD 100% EM1");
-                    printf("[Actuator Test] Motors Forward 255 (100%%), Electromagnet HOLD\n");
+                    printf("[Actuator Test] Motors Forward 255 (100%%), Electromagnet HOLD, Servo 0\n");
                     break;
 
                 case 1:
                     /* Stop before reversing (Tutorial 4 requirement) */
                     car_stop();
-                    lcd_print_line(1, "MOT:STOP (WAIT)");
-                    printf("[Actuator Test] Motors STOP\n");
+                    servo_set_angle(SERVO_PIN, 45);
+                    lcd_print_line(1, "STOP | SRV:45deg");
+                    printf("[Actuator Test] Motors STOP, Servo 45 deg\n");
                     break;
 
                 case 2:
@@ -146,7 +181,9 @@ int main(void)
                 case 3:
                     /* Stop before pivoting */
                     car_stop();
-                    lcd_print_line(1, "MOT:STOP -> TURN");
+                    servo_set_angle(SERVO_PIN, 90);
+                    lcd_print_line(1, "STOP | SRV:90deg");
+                    printf("[Actuator Test] Motors STOP, Servo 90 deg\n");
                     break;
 
                 case 4:
@@ -159,7 +196,9 @@ int main(void)
                 case 5:
                     /* Stop before turning right */
                     car_stop();
-                    lcd_print_line(1, "MOT:STOP -> RGT");
+                    servo_set_angle(SERVO_PIN, 180);
+                    lcd_print_line(1, "STOP | SRV:180d");
+                    printf("[Actuator Test] Motors STOP, Servo 180 deg\n");
                     break;
 
                 case 6:
@@ -170,10 +209,13 @@ int main(void)
                     break;
 
                 case 7:
-                    /* Reward Release Demo: Stop Motors, Drop Electromagnet, Servo 90 deg */
+                    /* Reward Release Demo: Stop Motors, Drop Electromagnet, Servo 90 deg + Short Beep */
                     car_stop();
                     electromagnet_release(ELECTROMAGNET_RELAY_PIN);
                     servo_set_angle(SERVO_PIN, 90);
+                    if (buzzer_off_tick == 0) {
+                        buzzer_beep_ms(BUZZER_PIN, 100);
+                    }
                     lcd_print_line(1, "REWARD:SRV90 EM0");
                     printf("[Actuator Test] Reward Drop! Electromagnet RELEASE, Servo 90 deg\n");
                     break;
