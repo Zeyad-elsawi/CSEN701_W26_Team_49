@@ -165,10 +165,23 @@ int main(void)
     electromagnet_init(ELECTROMAGNET_RELAY_PIN);
     servo_init(SERVO_PIN);
 
-    /* Welcome Banner on 16x2 I2C LCD */
+    /* Welcome Banner & All-Connected Hardware Self-Test on Boot */
     lcd_update_line(0, "Team 49 - MS_02");
-    lcd_update_line(1, "Logic Grid Car");
-    sleep_ms(1500);
+    lcd_update_line(1, "1.TEST LED 7,8,9");
+    rgb_led_set_color(RGB_COLOR_RED);   /* GP7 ON */
+    sleep_ms(400);
+    rgb_led_set_color(RGB_COLOR_GREEN); /* GP8 ON */
+    sleep_ms(400);
+    rgb_led_set_color(RGB_COLOR_BLUE);  /* GP9 ON */
+    sleep_ms(400);
+    rgb_led_set_color(RGB_COLOR_WHITE); /* GP7 + GP8 + GP9 ALL ON */
+    sleep_ms(400);
+
+    lcd_update_line(1, "2.TEST BUZZ GP6");
+    buzzer_beep_ms(BUZZER_PIN, 120);
+    sleep_ms(100);
+    buzzer_beep_ms(BUZZER_PIN, 120);
+    sleep_ms(300);
 
     uint8_t  actuator_stage    = 0;
     uint32_t next_stage_ms     = now_ms();   /* run Stage 0 immediately */

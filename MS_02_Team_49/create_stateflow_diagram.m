@@ -294,3 +294,4 @@ function t = addTransition(srcState, destState, labelStr)
     t.Destination = destState;
     t.LabelString = labelStr;
 end
+
