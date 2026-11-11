@@ -29,6 +29,7 @@ void electromagnet_release(uint pin)
 
 bool electromagnet_is_holding(uint pin)
 {
+    (void)pin; /* state is tracked internally; pin kept for a uniform API */
     return is_holding_state;
 }
 

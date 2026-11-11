@@ -3,8 +3,13 @@
 #include "hardware/clocks.h"
 
 #define SERVO_PWM_TOP      19999u  /* 20,000 ticks @ 1 MHz = 20 ms period (50 Hz) */
-#define SERVO_MIN_PULSE_US 1000u   /* 0 degrees   (~1.0 ms) */
-#define SERVO_MAX_PULSE_US 2000u   /* 180 degrees (~2.0 ms) */
+/*
+ * SG90 datasheet range: ~0.5 ms = 0 deg, ~2.4 ms = 180 deg.
+ * (The generic 1.0..2.0 ms range only gives ~90 deg of travel on an SG90.)
+ * If the horn buzzes/strains at the ends, nudge these inward (e.g. 600 / 2300).
+ */
+#define SERVO_MIN_PULSE_US 500u    /* 0 degrees   (~0.5 ms) */
+#define SERVO_MAX_PULSE_US 2400u   /* 180 degrees (~2.4 ms) */
 
 void servo_init(uint pin)
 {
