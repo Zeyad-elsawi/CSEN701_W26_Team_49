@@ -48,6 +48,13 @@ void motor_init(void)
 
 void motor_left_control(uint16_t speed, bool forward)
 {
+    if (speed == 0) {
+        pwm_set_gpio_level(MOTOR_LEFT_PWM_PIN, 0);
+        gpio_put(MOTOR_LEFT_DIR_PIN1, false);
+        gpio_put(MOTOR_LEFT_DIR_PIN2, false);
+        return;
+    }
+
     if (speed > MOTOR_SPEED_MAX) {
         speed = MOTOR_SPEED_MAX;
     }
@@ -55,6 +62,8 @@ void motor_left_control(uint16_t speed, bool forward)
     if (forward != left_dir_forward) {
         /* Tutorial 4: PWM off for 1 ms before the H-bridge flips direction */
         pwm_set_gpio_level(MOTOR_LEFT_PWM_PIN, 0);
+        gpio_put(MOTOR_LEFT_DIR_PIN1, false);
+        gpio_put(MOTOR_LEFT_DIR_PIN2, false);
         sleep_ms(1);
         left_dir_forward = forward;
     }
@@ -66,6 +75,13 @@ void motor_left_control(uint16_t speed, bool forward)
 
 void motor_right_control(uint16_t speed, bool forward)
 {
+    if (speed == 0) {
+        pwm_set_gpio_level(MOTOR_RIGHT_PWM_PIN, 0);
+        gpio_put(MOTOR_RIGHT_DIR_PIN1, false);
+        gpio_put(MOTOR_RIGHT_DIR_PIN2, false);
+        return;
+    }
+
     if (speed > MOTOR_SPEED_MAX) {
         speed = MOTOR_SPEED_MAX;
     }
@@ -73,6 +89,8 @@ void motor_right_control(uint16_t speed, bool forward)
     if (forward != right_dir_forward) {
         /* Tutorial 4: PWM off for 1 ms before the H-bridge flips direction */
         pwm_set_gpio_level(MOTOR_RIGHT_PWM_PIN, 0);
+        gpio_put(MOTOR_RIGHT_DIR_PIN1, false);
+        gpio_put(MOTOR_RIGHT_DIR_PIN2, false);
         sleep_ms(1);
         right_dir_forward = forward;
     }

@@ -25,7 +25,7 @@
  */
 
 #ifndef SERVO_PIN
-#define SERVO_PIN 15  /* GP15 is PWM Slice 7, Channel B */
+#define SERVO_PIN 16  /* GP16 is PWM Slice 0, Channel A */
 #endif
 
 /* Initialize the servo PWM slice at 50 Hz and move to 0 degrees (closed) */

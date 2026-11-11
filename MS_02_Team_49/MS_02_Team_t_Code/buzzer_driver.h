@@ -10,14 +10,14 @@
  * BUZZER DRIVER (3-Second Authentication-Loss Warning)
  * ============================================================================
  * WIRING TO PICO W / 2 W:
- *   - (+) / SIG -> Pico GP13 (Physical Pin 17)
- *   - (-) / GND -> Pico GND  (Any GND pin)
+ *   - (+) / SIG -> Pico GP6 (Physical Pin 9)
+ *   - (-) / GND -> Pico GND (Any GND pin)
  *   - (If 3-pin module with VCC): Connect VCC to 3V3(OUT) (Physical Pin 36)
  * ============================================================================
  */
 
 #ifndef BUZZER_PIN
-#define BUZZER_PIN 13
+#define BUZZER_PIN 6
 #endif
 
 /* Initialize the buzzer GPIO pin (starts OFF) */

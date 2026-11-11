@@ -17,13 +17,13 @@
  *
  * WIRING TO PICO W / 2 W:
  *   Left Motor (Channel A on L298N):
- *     - ENA (Remove jumper!) -> Pico GP8  (Physical Pin 11, PWM Slice 4A)
- *     - IN1                  -> Pico GP6  (Physical Pin 9)
- *     - IN2                  -> Pico GP7  (Physical Pin 10)
+ *     - IN1                  -> Pico GP2  (Physical Pin 4)
+ *     - IN2                  -> Pico GP3  (Physical Pin 5)
+ *     - ENA (Optional PWM)   -> Pico GP10 (Physical Pin 14, PWM Slice 5A)
  *   Right Motor (Channel B on L298N):
- *     - ENB (Remove jumper!) -> Pico GP9  (Physical Pin 12, PWM Slice 4B)
- *     - IN3                  -> Pico GP19 (Physical Pin 25)
- *     - IN4                  -> Pico GP20 (Physical Pin 26)
+ *     - IN3                  -> Pico GP4  (Physical Pin 6)
+ *     - IN4                  -> Pico GP5  (Physical Pin 7)
+ *     - ENB (Optional PWM)   -> Pico GP11 (Physical Pin 15, PWM Slice 5B)
  *   Power & Ground:
  *     - Battery (+)          -> L298N 12V / Vs screw terminal
  *     - Battery (-)          -> L298N GND screw terminal AND Pico GND (Common GND!)
@@ -33,24 +33,24 @@
 
 /* Left Motor (Motor A) Pins */
 #ifndef MOTOR_LEFT_PWM_PIN
-#define MOTOR_LEFT_PWM_PIN   8   /* ENA: PWM Slice 4A */
+#define MOTOR_LEFT_PWM_PIN   10  /* ENA: GP10 (PWM Slice 5A) */
 #endif
 #ifndef MOTOR_LEFT_DIR_PIN1
-#define MOTOR_LEFT_DIR_PIN1  6   /* IN1 */
+#define MOTOR_LEFT_DIR_PIN1  2   /* IN1: GP2 */
 #endif
 #ifndef MOTOR_LEFT_DIR_PIN2
-#define MOTOR_LEFT_DIR_PIN2  7   /* IN2 */
+#define MOTOR_LEFT_DIR_PIN2  3   /* IN2: GP3 */
 #endif
 
 /* Right Motor (Motor B) Pins */
 #ifndef MOTOR_RIGHT_PWM_PIN
-#define MOTOR_RIGHT_PWM_PIN  9   /* ENB: PWM Slice 4B */
+#define MOTOR_RIGHT_PWM_PIN  11  /* ENB: GP11 (PWM Slice 5B) */
 #endif
 #ifndef MOTOR_RIGHT_DIR_PIN1
-#define MOTOR_RIGHT_DIR_PIN1 19  /* IN3 */
+#define MOTOR_RIGHT_DIR_PIN1 4   /* IN3: GP4 */
 #endif
 #ifndef MOTOR_RIGHT_DIR_PIN2
-#define MOTOR_RIGHT_DIR_PIN2 20  /* IN4 */
+#define MOTOR_RIGHT_DIR_PIN2 5   /* IN4: GP5 */
 #endif
 
 #define MOTOR_SPEED_MAX      255u

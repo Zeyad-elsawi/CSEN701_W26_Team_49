@@ -244,32 +244,40 @@ Your Pico 2 W has two different voltage output pins and several Ground (`GND`) p
 
 ### 7.3 Master Pinout Table for Team 49 (`MS_02_Team_49`)
 
-Every pin below has been carefully chosen so that **PWM slices do not conflict** (for example, DC Motors run at $20\text{ kHz}$ on Slice 4, while the Servo runs at $50\text{ Hz}$ on Slice 7, and the Buzzer runs on Slice 6).
+Updated to match your team's exact GPIO assignments from WhatsApp:
+- **`GP0`:** I2C0 `SDA` (Display)
+- **`GP1`:** I2C0 `SCL` (Display)
+- **`GP2`:** `IN1` H-Bridge (L298N)
+- **`GP3`:** `IN2` H-Bridge (L298N)
+- **`GP4`:** `IN3` H-Bridge (L298N)
+- **`GP5`:** `IN4` H-Bridge (L298N)
+- **`GP6`:** Buzzer
+- **`GP7, GP8, GP9`:** LEDs (RGB LED: Red=`GP7`, Green=`GP8`, Blue=`GP9`)
+- **`GP15`:** Capacitive Touch Sensor (Orb)
 
 | Subsystem / Component | Component Pin Label | Pico `GP` Number (Used in Code) | Pico Physical Leg (1–40) | PWM Slice / Peripheral | What to Connect & Beginner Wiring Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1. Capacitive Touch Orb** (TTP223) | `VCC`<br>`GND`<br>`I/O` (or `SIG`/`OUT`) | —<br>—<br>**`GP16`** | Pin 36 (`3V3`)<br>Any `GND`<br>**Pin 21** | Digital Input (`SIO`) | Power from `3V3`! When you touch the sensor, `I/O` goes HIGH (`3.3V`). |
-| **2. Maze End Limit Switch** | `COM` (Common)<br>`NO` (Normally Open) | —<br>**`GP17`** | Any `GND`<br>**Pin 22** | Digital Input + Internal Pull-Up | Uses internal pull-up resistor in code (`gpio_pull_up`). Reads `0` (LOW) when the car hits the switch. |
-| **3. Reset Pushbutton** | Leg 1<br>Leg 2 | —<br>**`GP18`** | Any `GND`<br>**Pin 24** | Digital Input + Internal Pull-Up | Same as Limit Switch: one leg to `GND`, other leg to `GP18`. |
-| **4. RGB LED** | `R` (Red leg)<br>`G` (Green leg)<br>`B` (Blue leg)<br>`Common` (Longest leg) | **`GP10`**<br>**`GP11`**<br>**`GP12`**<br>— | **Pin 14**<br>**Pin 15**<br>**Pin 16**<br>`GND` (Cathode) or `3V3` (Anode) | Slice 5A / Digital<br>Slice 5B / Digital<br>Slice 6A / Digital | Put a **$220\ \Omega$–$330\ \Omega$ resistor** in series with Red, Green, and Blue legs! |
-| **5. Warning Buzzer** | `+` (Positive / Long leg)<br>`-` (Negative / Short leg) | **`GP13`**<br>— | **Pin 17**<br>Any `GND` | Slice 6B (`PWM` or Digital) | Works for both Active Buzzer (DC HIGH) and Passive Buzzer (PWM tone). |
-| **6. L298N Motor Driver (Left Motor A)** | `ENA` (Remove jumper!)<br>`IN1`<br>`IN2` | **`GP8`**<br>**`GP6`**<br>**`GP7`** | **Pin 11**<br>**Pin 9**<br>**Pin 10** | **Slice 4A (`20 kHz` PWM)**<br>Digital Output<br>Digital Output | Remove the black plastic jumper on `ENA` and connect `ENA` to `GP8`. |
-| **7. L298N Motor Driver (Right Motor B)** | `ENB` (Remove jumper!)<br>`IN3`<br>`IN4` | **`GP9`**<br>**`GP19`**<br>**`GP20`** | **Pin 12**<br>**Pin 25**<br>**Pin 26** | **Slice 4B (`20 kHz` PWM)**<br>Digital Output<br>Digital Output | Remove the black plastic jumper on `ENB` and connect `ENB` to `GP9`. (`GP8` & `GP9` share Slice 4 at $20\text{ kHz}$!). |
-| **8a. Electromagnet** (via Relay/MOSFET module) | `VCC`<br>`GND`<br>`IN` / `SIG` | —<br>—<br>**`GP21`** | Pin 36 (`3V3`) or `VBUS`<br>Any `GND`<br>**Pin 27** | Digital Output | Controls the electromagnet that holds/drops the metallic reward plate. |
-| **8b. Reward Servo Motor** (SG90) | Red (`VCC`)<br>Brown/Black (`GND`)<br>Orange/Yellow (`SIG`) | —<br>—<br>**`GP15`** | Pin 40 (`VBUS` 5V)<br>Any `GND`<br>**Pin 20** | **Slice 7B (`50 Hz` PWM)** | Dedicated Slice 7 so its $50\text{ Hz}$ frequency never interferes with the $20\text{ kHz}$ DC motors! |
-| **9. Analog Sensor / Potentiometer** *(Optional Demo)* | Left Leg<br>Middle Leg (Wiper)<br>Right Leg | —<br>**`GP26` (`ADC0`)**<br>— | Pin 36 (`3V3`)<br>**Pin 31**<br>Any `GND` | `ADC0` (12-bit, `0..4095`) | Used if testing analog sensor reading on LCD or varying LED brightness. |
+| **1. I2C Display (LCD / 7-Seg)** | `SDA`<br>`SCL`<br>`VCC`<br>`GND` | **`GP0`**<br>**`GP1`**<br>—<br>— | **Pin 1**<br>**Pin 2**<br>Pin 40 (`VBUS` 5V)<br>Any `GND` | `I2C0 SDA`<br>`I2C0 SCL` | Matches your `gp0: sda`, `gp1: scl` wiring! |
+| **2. L298N H-Bridge (Left Motor A)** | `IN1`<br>`IN2`<br>`ENA` *(Optional PWM)* | **`GP2`**<br>**`GP3`**<br>**`GP10`** | **Pin 4**<br>**Pin 5**<br>**Pin 14** | Digital Output<br>Digital Output<br>**Slice 5A (`20 kHz` PWM)** | Matches `gp2: in1`, `gp3: in2`. Works both with `ENA` jumper ON or wired to `GP10`! |
+| **3. L298N H-Bridge (Right Motor B)** | `IN3`<br>`IN4`<br>`ENB` *(Optional PWM)* | **`GP4`**<br>**`GP5`**<br>**`GP11`** | **Pin 6**<br>**Pin 7**<br>**Pin 15** | Digital Output<br>Digital Output<br>**Slice 5B (`20 kHz` PWM)** | Matches `gp4: in3`, `gp5: in4`. Works both with `ENB` jumper ON or wired to `GP11`! |
+| **4. Warning Buzzer** | `+` (Positive / SIG)<br>`-` (Negative / GND) | **`GP6`**<br>— | **Pin 9**<br>Any `GND` | Digital / Slice 3A | Matches `gp6: buzzer`! |
+| **5. LEDs / RGB LED** | `LED 1 / Red`<br>`LED 2 / Green`<br>`LED 3 / Blue`<br>`Common GND` | **`GP7`**<br>**`GP8`**<br>**`GP9`**<br>— | **Pin 10**<br>**Pin 11**<br>**Pin 12**<br>Any `GND` | Digital Outputs | Matches `LEDs: gp7, 8, 9`! |
+| **6. Capacitive Touch Sensor** | `I/O` (or `SIG`/`OUT`)<br>`VCC`<br>`GND` | **`GP15`**<br>—<br>— | **Pin 20**<br>Pin 36 (`3V3`)<br>Any `GND` | Digital Input (`SIO`) | Matches `gp15: touch sensor`! Power from `3V3`. |
+| **7. Reward Servo Motor** (SG90) | Orange/Yellow (`SIG`)<br>Red (`VCC`)<br>Brown/Black (`GND`) | **`GP16`**<br>—<br>— | **Pin 21**<br>Pin 40 (`VBUS` 5V)<br>Any `GND` | **Slice 0A (`50 Hz` PWM)** | Moved to `GP16` so `GP15` is dedicated to Touch Sensor. |
+| **8. Maze End Limit Switch** | `NO` (Normally Open)<br>`COM` (Common) | **`GP17`**<br>— | **Pin 22**<br>Any `GND` | Digital Input + Pull-Up | Uses internal pull-up resistor in code (`gpio_pull_up`). |
+| **9. Reset Pushbutton** | Leg 2<br>Leg 1 | **`GP18`**<br>— | **Pin 24**<br>Any `GND` | Digital Input + Pull-Up | One leg to `GND`, other leg to `GP18`. |
+| **10. Electromagnet Relay** | `IN` / `SIG`<br>`VCC`<br>`GND` | **`GP21`**<br>—<br>— | **Pin 27**<br>Pin 40 (`VBUS`)<br>Any `GND` | Digital Output | Controls the electromagnet that holds/drops the metallic reward plate. |
 
 ---
 
-### 7.4 How to Wire Your 4-Pin I2C 1602 LCD (`HW-61` / `PCF8574T`)
-Your photo confirms you have the **`HW-61` I2C Backpack** with the **`PCF8574T`** chip soldered to the back! That means you only have **4 pins** to connect instead of 16:
+### 7.4 How to Wire Your 4-Pin I2C Display (`GP0` & `GP1`)
 
-| I2C LCD Pin Label | Connect To on Pico | Physical Leg on Pico | Why? |
+| I2C Pin Label | Connect To on Pico | Physical Leg on Pico | Why? |
 | :---: | :--- | :---: | :--- |
 | **`GND`** | Any Pico **`GND`** (Breadboard `-` rail) | Pin **38** (or 3, 8, 13, 18, 23, 28) | Ground ($0\text{ V}$) |
-| **`VCC`** | Pico **`VBUS` (5V)** *(see note below)* | Pin **40** | Powers the LCD screen and blue backlight brightly |
-| **`SDA`** | Pico **`GP4` (`I2C0 SDA`)** | Pin **6** | I2C Data line |
-| **`SCL`** | Pico **`GP5` (`I2C0 SCL`)** | Pin **7** | I2C Clock line |
+| **`VCC`** | Pico **`VBUS` (5V)** | Pin **40** | Powers the LCD screen and blue backlight brightly |
+| **`SDA`** | Pico **`GP0` (`I2C0 SDA`)** | Pin **1** (Top-left corner!) | I2C Data line |
+| **`SCL`** | Pico **`GP1` (`I2C0 SCL`)** | Pin **2** (2nd pin down on top-left!) | I2C Clock line |
 
 > **Beginner Tip for the Blue Contrast Screw on the Back:**
 > On the black `HW-61` board in your photo, there is a **blue square with a metal cross screw**. That is the **contrast knob**!

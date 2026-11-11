@@ -10,10 +10,10 @@
  * RGB LED MODULE DRIVER (Bio-Auth & Endgame Status Indicator)
  * ============================================================================
  * WIRING TO PICO W / 2 W:
- *   - R (Red)   -> Pico GP10 (Physical Pin 14) [via 220-330 ohm resistor if bare LED]
- *   - G (Green) -> Pico GP11 (Physical Pin 15) [via 220-330 ohm resistor if bare LED]
- *   - B (Blue)  -> Pico GP12 (Physical Pin 16) [via 220-330 ohm resistor if bare LED]
- *   - GND / (-) -> Pico GND  (for Common-Cathode RGB LED module)
+ *   - R (Red)   -> Pico GP7 (Physical Pin 10) [via 220-330 ohm resistor if bare LED]
+ *   - G (Green) -> Pico GP8 (Physical Pin 11) [via 220-330 ohm resistor if bare LED]
+ *   - B (Blue)  -> Pico GP9 (Physical Pin 12) [via 220-330 ohm resistor if bare LED]
+ *   - GND / (-) -> Pico GND (for Common-Cathode RGB LED module)
  *
  * PROJECT COLOR MEANINGS:
  *   - GREEN : Capacitive Orb Active (Hand placed -> Ready to move)
@@ -23,15 +23,15 @@
  */
 
 #ifndef RGB_RED_PIN
-#define RGB_RED_PIN   10
+#define RGB_RED_PIN   7
 #endif
 
 #ifndef RGB_GREEN_PIN
-#define RGB_GREEN_PIN 11
+#define RGB_GREEN_PIN 8
 #endif
 
 #ifndef RGB_BLUE_PIN
-#define RGB_BLUE_PIN  12
+#define RGB_BLUE_PIN  9
 #endif
 
 typedef enum {

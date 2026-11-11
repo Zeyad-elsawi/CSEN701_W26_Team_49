@@ -11,8 +11,8 @@
  * WIRING TO PICO W / 2 W (Only 4 Wires!):
  *   - GND -> Pico GND      (Any GND pin, e.g., Physical Pin 38)
  *   - VCC -> Pico VBUS     (5V, Physical Pin 40)
- *   - SDA -> Pico GP4      (Physical Pin 6, I2C0 SDA)
- *   - SCL -> Pico GP5      (Physical Pin 7, I2C0 SCL)
+ *   - SDA -> Pico GP0      (Physical Pin 1, I2C0 SDA)
+ *   - SCL -> Pico GP1      (Physical Pin 2, I2C0 SCL)
  *
  * NOTE: The PCF8574T chip on your HW-61 adapter uses I2C address 0x27
  *       (or 0x3F on PCF8574AT variants; the driver auto-detects both!).
@@ -20,11 +20,11 @@
  */
 
 #ifndef LCD_I2C_SDA_PIN
-#define LCD_I2C_SDA_PIN 4   /* GP4 = I2C0 SDA (Physical Pin 6) */
+#define LCD_I2C_SDA_PIN 0   /* GP0 = I2C0 SDA (Physical Pin 1) */
 #endif
 
 #ifndef LCD_I2C_SCL_PIN
-#define LCD_I2C_SCL_PIN 5   /* GP5 = I2C0 SCL (Physical Pin 7) */
+#define LCD_I2C_SCL_PIN 1   /* GP1 = I2C0 SCL (Physical Pin 2) */
 #endif
 
 #ifndef LCD_I2C_ADDR
