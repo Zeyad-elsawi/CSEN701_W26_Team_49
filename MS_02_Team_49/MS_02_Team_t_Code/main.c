@@ -359,7 +359,7 @@ int main(void)
             servo_set_angle(SERVO_PIN, 90);
             servo_reward_on = true;
             servo_return_ms = t + SERVO_REWARD_MS;
-            lcd_print_line(1, "WIN! SOL:OPEN SRV90");
+            lcd_print_line(1, "WIN! SOL1 SRV:90");
             printf("[Sensor Event] Limit Switch HIT -> Motors STOP, Solenoid OPEN, Servo 90 deg for 2s!\n");
         } else if (!limit_hit && prev_limit_hit) {
             /* Limit switch released: de-energize the solenoid again */
@@ -373,7 +373,7 @@ int main(void)
             servo_set_angle(SERVO_PIN, 0);
             servo_reward_on = false;
             if (limit_hit) {
-                lcd_print_line(1, "WIN! SOL:OPEN SRV0");
+                lcd_print_line(1, "WIN! SOL1 SRV:0");
             }
             printf("[Servo Event] 2s elapsed -> Servo returned to 0 deg\n");
         }
