@@ -17,10 +17,10 @@
  *
  * WIRING TO PICO W / 2 W:
  *   Left Motor:
- *     - Direction inputs     -> Pico GP2 (fwd, Pin 4) + GP5 (rev, Pin 7)
+ *     - Direction inputs     -> Pico GP4 (fwd, Pin 6) + GP3 (rev, Pin 5)
  *     - ENA (Optional PWM)   -> Pico GP10 (Physical Pin 14, PWM Slice 5A)
  *   Right Motor:
- *     - Direction inputs     -> Pico GP4 (fwd, Pin 6) + GP3 (rev, Pin 5)
+ *     - Direction inputs     -> Pico GP2 (fwd, Pin 4) + GP5 (rev, Pin 7)
  *     - ENB (Optional PWM)   -> Pico GP11 (Physical Pin 15, PWM Slice 5B)
  *   Power & Ground:
  *     - Battery (+)          -> L298N 12V / Vs screw terminal
@@ -30,9 +30,9 @@
  */
 
 /*
- * As wired on the car, one motor's two direction inputs are GP2 + GP5 and the
- * other's are GP4 + GP3 (not GP2+GP3 / GP4+GP5). DIR_PIN1 HIGH = forward.
- * If TURN LEFT physically turns right, swap the LEFT and RIGHT pin sets below.
+ * As wired on the car, the left motor's direction inputs are GP4 + GP3 and the
+ * right motor's are GP2 + GP5 (not GP2+GP3 / GP4+GP5). DIR_PIN1 HIGH = forward.
+ * Verified on the car: with this mapping TURN LEFT pivots left.
  */
 
 /* Left Motor (Motor A) Pins */
@@ -40,10 +40,10 @@
 #define MOTOR_LEFT_PWM_PIN   10  /* ENA: GP10 (PWM Slice 5A) */
 #endif
 #ifndef MOTOR_LEFT_DIR_PIN1
-#define MOTOR_LEFT_DIR_PIN1  2   /* forward input: GP2 */
+#define MOTOR_LEFT_DIR_PIN1  4   /* forward input: GP4 */
 #endif
 #ifndef MOTOR_LEFT_DIR_PIN2
-#define MOTOR_LEFT_DIR_PIN2  5   /* reverse input: GP5 */
+#define MOTOR_LEFT_DIR_PIN2  3   /* reverse input: GP3 */
 #endif
 
 /* Right Motor (Motor B) Pins */
@@ -51,10 +51,10 @@
 #define MOTOR_RIGHT_PWM_PIN  11  /* ENB: GP11 (PWM Slice 5B) */
 #endif
 #ifndef MOTOR_RIGHT_DIR_PIN1
-#define MOTOR_RIGHT_DIR_PIN1 4   /* forward input: GP4 */
+#define MOTOR_RIGHT_DIR_PIN1 2   /* forward input: GP2 */
 #endif
 #ifndef MOTOR_RIGHT_DIR_PIN2
-#define MOTOR_RIGHT_DIR_PIN2 3   /* reverse input: GP3 */
+#define MOTOR_RIGHT_DIR_PIN2 5   /* reverse input: GP5 */
 #endif
 
 #define MOTOR_SPEED_MAX      255u

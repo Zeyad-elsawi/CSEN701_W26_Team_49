@@ -44,9 +44,9 @@
  *          Stage 1: Motors Stop
  *          Stage 2: Motors Backward 50%
  *          Stage 3: Motors Stop
- *          Stage 4: Car Pivot Left 70%
+ *          Stage 4: Car Pivot Left 50%
  *          Stage 5: Motors Stop
- *          Stage 6: Car Pivot Right 70%
+ *          Stage 6: Car Pivot Right 50%
  *          Stage 7: Motors Stop, short beep
  *
  * All timing is based on the real clock (to_ms_since_boot), so slow LCD
@@ -115,11 +115,9 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
             break;
 
         case 4:
-            /* Pivoting needs more torque than driving straight (both wheels fight
-             * ground friction + the caster wheel drag), so use full speed here. */
-            car_turn_left(MOTOR_SPEED_MAX);
+            car_turn_left(128);
             lcd_update_line(1, "CAR:TURN LEFT");
-            printf("[Actuator Test] Car Turn Left (255 = 100%%)\n");
+            printf("[Actuator Test] Car Turn Left (128 = 50%%)\n");
             break;
 
         case 5:
@@ -130,9 +128,9 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
             break;
 
         case 6:
-            car_turn_right(MOTOR_SPEED_MAX);
+            car_turn_right(128);
             lcd_update_line(1, "CAR:TURN RIGHT");
-            printf("[Actuator Test] Car Turn Right (255 = 100%%)\n");
+            printf("[Actuator Test] Car Turn Right (128 = 50%%)\n");
             break;
 
         case 7:

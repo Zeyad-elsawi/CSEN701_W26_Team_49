@@ -247,10 +247,10 @@ Your Pico 2 W has two different voltage output pins and several Ground (`GND`) p
 Updated to match your team's exact GPIO assignments from WhatsApp:
 - **`GP0`:** I2C0 `SDA` (Display)
 - **`GP1`:** I2C0 `SCL` (Display)
-- **`GP2`:** Left motor forward input (L298N)
-- **`GP5`:** Left motor reverse input (L298N)
-- **`GP4`:** Right motor forward input (L298N)
-- **`GP3`:** Right motor reverse input (L298N)
+- **`GP4`:** Left motor forward input (L298N)
+- **`GP3`:** Left motor reverse input (L298N)
+- **`GP2`:** Right motor forward input (L298N)
+- **`GP5`:** Right motor reverse input (L298N)
 - **`GP6`:** Buzzer (2-leg passive piezo, driven with a ~2 kHz PWM tone)
 - **`GP7, GP8, GP9`:** LEDs (RGB LED: Red=`GP7`, Green=`GP8`, Blue=`GP9`)
 - **`GP15`:** Capacitive Touch Sensor (Orb)
@@ -258,8 +258,8 @@ Updated to match your team's exact GPIO assignments from WhatsApp:
 | Subsystem / Component | Component Pin Label | Pico `GP` Number (Used in Code) | Pico Physical Leg (1–40) | PWM Slice / Peripheral | What to Connect & Beginner Wiring Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1. I2C Display (LCD / 7-Seg)** | `SDA`<br>`SCL`<br>`VCC`<br>`GND` | **`GP0`**<br>**`GP1`**<br>—<br>— | **Pin 1**<br>**Pin 2**<br>Pin 40 (`VBUS` 5V)<br>Any `GND` | `I2C0 SDA`<br>`I2C0 SCL` | Matches your `gp0: sda`, `gp1: scl` wiring! |
-| **2. L298N H-Bridge (Left Motor)** | Forward input<br>Reverse input<br>`ENA` *(Optional PWM)* | **`GP2`**<br>**`GP5`**<br>**`GP10`** | **Pin 4**<br>**Pin 7**<br>**Pin 14** | `1 kHz` PWM (Slice 1A)<br>`1 kHz` PWM (Slice 2B)<br>**Slice 5A (`20 kHz` PWM)** | As actually wired on the car, the left motor's two inputs are `GP2` + `GP5` (not `GP2` + `GP3`). Works with `ENA` jumper ON or wired to `GP10`. |
-| **3. L298N H-Bridge (Right Motor)** | Forward input<br>Reverse input<br>`ENB` *(Optional PWM)* | **`GP4`**<br>**`GP3`**<br>**`GP11`** | **Pin 6**<br>**Pin 5**<br>**Pin 15** | `1 kHz` PWM (Slice 2A)<br>`1 kHz` PWM (Slice 1B)<br>**Slice 5B (`20 kHz` PWM)** | The right motor's two inputs are `GP4` + `GP3`. If "turn left" pivots right, swap the left/right pin sets in `motor_driver.h`. |
+| **2. L298N H-Bridge (Left Motor)** | Forward input<br>Reverse input<br>`ENA` *(Optional PWM)* | **`GP4`**<br>**`GP3`**<br>**`GP10`** | **Pin 6**<br>**Pin 5**<br>**Pin 14** | `1 kHz` PWM (Slice 2A)<br>`1 kHz` PWM (Slice 1B)<br>**Slice 5A (`20 kHz` PWM)** | As actually wired on the car, the left motor's two inputs are `GP4` + `GP3`. Works with `ENA` jumper ON or wired to `GP10`. |
+| **3. L298N H-Bridge (Right Motor)** | Forward input<br>Reverse input<br>`ENB` *(Optional PWM)* | **`GP2`**<br>**`GP5`**<br>**`GP11`** | **Pin 4**<br>**Pin 7**<br>**Pin 15** | `1 kHz` PWM (Slice 1A)<br>`1 kHz` PWM (Slice 2B)<br>**Slice 5B (`20 kHz` PWM)** | The right motor's two inputs are `GP2` + `GP5`. Verified on the car: "turn left" pivots left with this mapping. |
 | **4. Warning Buzzer** (2-leg passive piezo) | Leg 1<br>Leg 2 | **`GP6`**<br>— | **Pin 9**<br>Any `GND` | **Slice 3A (`~2 kHz` PWM tone)** | A passive buzzer is silent on a steady HIGH; the driver plays a 50% duty tone instead. |
 | **5. LEDs / RGB LED** | `LED 1 / Red`<br>`LED 2 / Green`<br>`LED 3 / Blue`<br>`Common GND` | **`GP7`**<br>**`GP8`**<br>**`GP9`**<br>— | **Pin 10**<br>**Pin 11**<br>**Pin 12**<br>Any `GND` | Digital Outputs | Matches `LEDs: gp7, 8, 9`! |
 | **6. Capacitive Touch Sensor** | `I/O` (or `SIG`/`OUT`)<br>`VCC`<br>`GND` | **`GP15`**<br>—<br>— | **Pin 20**<br>Pin 36 (`3V3`)<br>Any `GND` | Digital Input (`SIO`) | Matches `gp15: touch sensor`! Power from `3V3`. |
@@ -367,14 +367,14 @@ Here is a step-by-step script you can follow while recording your 2-minute video
      - Press the **Reset Button (`GP28`)**: *"Pressing the Reset button shows `R:1` on the LCD, returns the servo to 0 degrees, and restarts the test sequence."*
 3. **[0:55 – 1:35] Actuator Verification (Dummy Control & Performance Variation):**
    - Point to the **2WD Car Motors (`GP2`–`GP5` on L298N)**, **Servo (`GP17`)**, and **Solenoid Relay (`GP21`)**:
-   - *"While the touch sensor is held, our `main.c` verification loop steps the motors every 2.5 seconds and shows the current stage on Row 1 of the LCD: forward at 100% speed, stop, reverse at 50% speed with 1 ms dead-time protection before the direction flip, then pivot left and pivot right at 100% speed. The servo and solenoid are driven by the limit switch, which we showed a moment ago."*
+   - *"While the touch sensor is held, our `main.c` verification loop steps the motors every 2.5 seconds and shows the current stage on Row 1 of the LCD: forward at 100% speed, stop, reverse at 50% speed with 1 ms dead-time protection before the direction flip, then pivot left and pivot right at 50% speed. The servo and solenoid are driven by the limit switch, which we showed a moment ago."*
 ## 10. Hardware Test Suite & Troubleshooting Guide (Pass / Fail Checklist)
 
 ### 10.1 Method 1: Zero-Wiring USB Serial Test (Test Pico Alone First)
 1. Hold **`BOOTSEL`** on your Pico while plugging the USB cable into your laptop.
 2. Copy `build/ms_02_team_49.uf2` onto the `RP2350` / `RPI-RP2` USB drive.
 3. **Pass Check 1:** The **onboard green LED** on the Pico turns solid ON.
-4. **Pass Check 2:** Open the **Serial Monitor** (`115200` baud, or run `.\monitor.ps1`). You will see a `[LCD] Found PCF8574T...` line, a `[DIAG]` line every second with the raw touch/limit/reset pin levels, and, while the touch sensor is held, one `[Actuator Test]` line every `2.5 seconds` (`Motors Forward 255...`, `Motors STOP`, `Motors Reverse 128...`, `Car Turn Left (255 = 100%)`, etc.).
+4. **Pass Check 2:** Open the **Serial Monitor** (`115200` baud, or run `.\monitor.ps1`). You will see a `[LCD] Found PCF8574T...` line, a `[DIAG]` line every second with the raw touch/limit/reset pin levels, and, while the touch sensor is held, one `[Actuator Test]` line every `2.5 seconds` (`Motors Forward 255...`, `Motors STOP`, `Motors Reverse 128...`, `Car Turn Left (128 = 50%)`, etc.).
 
 ### 10.2 Method 2: Component-by-Component Hardware Test Cases
 *(Always unplug the USB cable while adding/changing wires!)*
@@ -383,7 +383,7 @@ Here is a step-by-step script you can follow while recording your 2-minute video
 | :---: | :--- | :--- | :--- | :--- |
 | **TC-01** | **RGB LED + Touch Sensor + Buzzer** | `GP7` (R), `GP8` (G), `GP9` (B), `GP15` (Touch), `GP6` (Buzzer) | 1. Leave touch sensor untouched.<br>2. Touch the sensor with your finger.<br>3. Remove your finger. | 1. **Red LED (`GP7`)** is ON.<br>2. **Green LED (`GP8`)** turns ON immediately (Red turns OFF).<br>3. **Red LED (`GP7`)** turns ON and **Buzzer (`GP6`)** beeps for **3.0 seconds**, then stops automatically. |
 | **TC-02** | **I2C 1602 LCD Display** | `GP0` (`SDA`), `GP1` (`SCL`), `VBUS` (5V), `GND` | 1. Plug in USB.<br>2. Touch `GP15`, click `GP16`, press `GP28`. | 1. Shows `"Team 49 - MS_02"` / `"Logic Grid Car"` for 1.5s.<br>2. Row 0 updates live: `O:OFF L:CLR R:0` $\rightarrow$ `O:ON`, `L:HIT`, `R:1`.<br>3. Row 1 updates every 2.5s with the active motor/servo/magnet stage. |
-| **TC-03** | **L298N H-Bridge + 2x DC Motors** | Left `GP2` (fwd) / `GP5` (rev), Right `GP4` (fwd) / `GP3` (rev), Optional PWM `GP10`/`GP11` | Elevate the car wheels off the table, **hold the touch sensor**, and watch the 2.5s stages cycle (Stages 0–7). Releasing the touch sensor stops the motors. | **Stage 0:** Both wheels Forward (100%).<br>**Stage 1:** Both Stop.<br>**Stage 2:** Both Reverse (50%).<br>**Stage 3:** Both Stop.<br>**Stage 4:** Pivot Left (100%), wheels spin opposite ways.<br>**Stage 5:** Both Stop.<br>**Stage 6:** Pivot Right (100%).<br>**Stage 7:** Stop + short beep. |
+| **TC-03** | **L298N H-Bridge + 2x DC Motors** | Left `GP4` (fwd) / `GP3` (rev), Right `GP2` (fwd) / `GP5` (rev), Optional PWM `GP10`/`GP11` | Elevate the car wheels off the table, **hold the touch sensor**, and watch the 2.5s stages cycle (Stages 0–7). Releasing the touch sensor stops the motors. | **Stage 0:** Both wheels Forward (100%).<br>**Stage 1:** Both Stop.<br>**Stage 2:** Both Reverse (50%).<br>**Stage 3:** Both Stop.<br>**Stage 4:** Pivot Left (50%), wheels spin opposite ways.<br>**Stage 5:** Both Stop.<br>**Stage 6:** Pivot Right (50%).<br>**Stage 7:** Stop + short beep. |
 | **TC-04** | **Limit Switch + Servo + Solenoid Relay** | `GP16` (Limit), `GP17` (Servo), `GP21` (Relay) | Click and hold the **Limit Switch (`GP16`)** lever, then release it. Works with or without the touch sensor. | 1. **Blue LED (`GP9`)** turns ON.<br>2. Motors immediately **STOP**.<br>3. Relay (`GP21`) clicks and the solenoid **opens** (energized) while the switch is held.<br>4. Servo (`GP17`) rotates to **$90^\circ$**, then returns to **$0^\circ$** after 2 s.<br>5. LCD Row 1 shows `"WIN! SOL1 SRV:90"`, then `"WIN! SOL1 SRV:0"`.<br>6. On release, the solenoid de-energizes (released). |
 | **TC-05** | **Reset Pushbutton** | `GP28` (Reset Button) | Press the **Reset Pushbutton (`GP28`)**. | 1. Buzzer gives a short $80\text{ ms}$ confirmation beep.<br>2. Servo (`GP17`) returns to **$0^\circ$**.<br>3. The solenoid is **not** changed by Reset.<br>4. LCD Row 1 shows `"RESET -> START!"` and sequence restarts at Stage 0. |
 
