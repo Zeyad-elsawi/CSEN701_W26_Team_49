@@ -16,13 +16,11 @@
  *     (Forward, Backward, Turn Left, Turn Right, Stop)
  *
  * WIRING TO PICO W / 2 W:
- *   Left Motor (Channel A on L298N):
- *     - IN1                  -> Pico GP2  (Physical Pin 4)
- *     - IN2                  -> Pico GP3  (Physical Pin 5)
+ *   Left Motor:
+ *     - Direction inputs     -> Pico GP2 (fwd, Pin 4) + GP5 (rev, Pin 7)
  *     - ENA (Optional PWM)   -> Pico GP10 (Physical Pin 14, PWM Slice 5A)
- *   Right Motor (Channel B on L298N):
- *     - IN3                  -> Pico GP4  (Physical Pin 6)
- *     - IN4                  -> Pico GP5  (Physical Pin 7)
+ *   Right Motor:
+ *     - Direction inputs     -> Pico GP4 (fwd, Pin 6) + GP3 (rev, Pin 5)
  *     - ENB (Optional PWM)   -> Pico GP11 (Physical Pin 15, PWM Slice 5B)
  *   Power & Ground:
  *     - Battery (+)          -> L298N 12V / Vs screw terminal
@@ -31,15 +29,21 @@
  * ============================================================================
  */
 
+/*
+ * As wired on the car, one motor's two direction inputs are GP2 + GP5 and the
+ * other's are GP4 + GP3 (not GP2+GP3 / GP4+GP5). DIR_PIN1 HIGH = forward.
+ * If TURN LEFT physically turns right, swap the LEFT and RIGHT pin sets below.
+ */
+
 /* Left Motor (Motor A) Pins */
 #ifndef MOTOR_LEFT_PWM_PIN
 #define MOTOR_LEFT_PWM_PIN   10  /* ENA: GP10 (PWM Slice 5A) */
 #endif
 #ifndef MOTOR_LEFT_DIR_PIN1
-#define MOTOR_LEFT_DIR_PIN1  2   /* IN1: GP2 */
+#define MOTOR_LEFT_DIR_PIN1  2   /* forward input: GP2 */
 #endif
 #ifndef MOTOR_LEFT_DIR_PIN2
-#define MOTOR_LEFT_DIR_PIN2  3   /* IN2: GP3 */
+#define MOTOR_LEFT_DIR_PIN2  5   /* reverse input: GP5 */
 #endif
 
 /* Right Motor (Motor B) Pins */
@@ -47,10 +51,10 @@
 #define MOTOR_RIGHT_PWM_PIN  11  /* ENB: GP11 (PWM Slice 5B) */
 #endif
 #ifndef MOTOR_RIGHT_DIR_PIN1
-#define MOTOR_RIGHT_DIR_PIN1 4   /* IN3: GP4 */
+#define MOTOR_RIGHT_DIR_PIN1 4   /* forward input: GP4 */
 #endif
 #ifndef MOTOR_RIGHT_DIR_PIN2
-#define MOTOR_RIGHT_DIR_PIN2 5   /* IN4: GP5 */
+#define MOTOR_RIGHT_DIR_PIN2 3   /* reverse input: GP3 */
 #endif
 
 #define MOTOR_SPEED_MAX      255u
