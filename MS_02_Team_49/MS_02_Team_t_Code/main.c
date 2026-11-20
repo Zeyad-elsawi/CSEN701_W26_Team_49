@@ -29,23 +29,25 @@
  *      - Option B (LCD Display): Row 0 shows live sensor readings
  *        ("O:ON  L:CLR R:0").
  *   2. INTERACTIVE SENSOR EVENTS:
- *      - Reset Button  -> Motors STOP, Electromagnet HOLD, Servo 0 deg, short
- *                         beep, test sequence restarts at Stage 0.
- *      - Limit Switch  -> Motors STOP, Electromagnet RELEASE, Servo 90 deg
- *                         ("WIN!"); the actuator test pauses while it is held.
+ *      - Reset Button  -> Motors STOP, Servo 0 deg, short beep, test sequence
+ *                         restarts at Stage 0. Does NOT touch the solenoid.
+ *      - Limit Switch  -> Motors STOP, Servo 90 deg ("WIN!"); the actuator
+ *                         test pauses while it is held.
  *   3. ACTUATOR VERIFICATION (Dummy-Control Performance Variation):
  *      Every 2.5 s the next actuator test stage runs; Row 1 of the LCD shows it.
  *  SERVO RULE: the servo moves ONLY when the limit switch is pressed (90 deg);
  *  it returns to 0 deg only on the Reset button. Stages never move it.
- *          Stage 0: Electromagnet HOLD, Servo 0 deg, Motors Forward 100%
- *          Stage 1: Motors Stop, Servo 45 deg
+ *  SOLENOID RULE: completely independent of the touch sensor and actuator
+ *  stages. It OPENS (energizes) only while the limit switch is held, and is
+ *  RELEASED (de-energized) the rest of the time, including right after boot.
+ *          Stage 0: Motors Forward 100%
+ *          Stage 1: Motors Stop
  *          Stage 2: Motors Backward 50%
- *          Stage 3: Motors Stop, Servo 90 deg
+ *          Stage 3: Motors Stop
  *          Stage 4: Car Pivot Left 70%
- *          Stage 5: Motors Stop, Servo 180 deg
+ *          Stage 5: Motors Stop
  *          Stage 6: Car Pivot Right 70%
- *          Stage 7: Reward Release: Motors Stop, Electromagnet RELEASE,
- *                   Servo 90 deg, short beep
+ *          Stage 7: Motors Stop, short beep
  *
  * All timing is based on the real clock (to_ms_since_boot), so slow LCD
  * writes cannot stretch the 3-second buzzer warning or the stage period.
@@ -54,6 +56,10 @@
 
 /* Set to 1 to ONLY test the solenoid relay on GP21 (click every 3 s). Set back to 0 afterwards. */
 #define SOLENOID_TEST_ONLY    0
+
+/* Set to 1 to ONLY test each wheel individually (helps isolate a dead/reversed
+ * motor channel). Set back to 0 afterwards. */
+#define MOTOR_TEST_ONLY        0
 
 #define LOOP_PERIOD_MS        50u
 #define STAGE_PERIOD_MS       2500u
@@ -82,11 +88,10 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
 {
     switch (stage) {
         case 0:
-            /* Motors Forward at Full Speed (255), Electromagnet Holding, Servo 0 deg */
-            electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
+            /* Motors Forward at Full Speed (255). Solenoid is independent (limit-switch only). */
             car_move_forward(MOTOR_SPEED_MAX);
-            lcd_update_line(1, "MOT:FWD 100% EM1");
-            printf("[Actuator Test] Motors Forward 255 (100%%), Electromagnet HOLD\n");
+            lcd_update_line(1, "MOT:FWD 100%");
+            printf("[Actuator Test] Motors Forward 255 (100%%)\n");
             break;
 
         case 1:
@@ -98,7 +103,7 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
 
         case 2:
             car_move_backward(128);
-            lcd_update_line(1, "MOT:REV 50%  EM1");
+            lcd_update_line(1, "MOT:REV 50%");
             printf("[Actuator Test] Motors Reverse 128 (50%%)\n");
             break;
 
@@ -129,14 +134,13 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
             break;
 
         case 7:
-            /* Reward Release Demo: Stop Motors, Drop Electromagnet, Servo 90 deg + Short Beep */
+            /* Final stop of the cycle. Solenoid/servo are untouched here (limit-switch only). */
             car_stop();
-            electromagnet_release(ELECTROMAGNET_RELAY_PIN);
             if (!buzzer_warning_on) {
                 buzzer_beep_ms(BUZZER_PIN, 100);
             }
-            lcd_update_line(1, "SOLENOID RELEASE");
-            printf("[Actuator Test] Reward Drop! Solenoid RELEASE (servo untouched)\n");
+            lcd_update_line(1, "STOP (end cycle)");
+            printf("[Actuator Test] Motors STOP (end of cycle)\n");
             break;
 
         default:
@@ -177,6 +181,40 @@ int main(void)
         lcd_print_line(1, "RELEASED (3s)");
         printf("[Solenoid Test] RELEASED\n");
         sleep_ms(3000);
+    }
+#endif
+
+#if MOTOR_TEST_ONLY
+    /* Elevate the wheels off the table before running this! */
+    lcd_print_line(0, "MOTOR TEST");
+    while (true) {
+        lcd_print_line(1, "LEFT FWD (2s)");
+        printf("[Motor Test] LEFT wheel FORWARD only (right held at 0)\n");
+        motor_left_control(MOTOR_SPEED_MAX, true);
+        motor_right_control(0, true);
+        sleep_ms(2000);
+        car_stop(); sleep_ms(500);
+
+        lcd_print_line(1, "LEFT REV (2s)");
+        printf("[Motor Test] LEFT wheel REVERSE only (right held at 0)\n");
+        motor_left_control(MOTOR_SPEED_MAX, false);
+        motor_right_control(0, true);
+        sleep_ms(2000);
+        car_stop(); sleep_ms(500);
+
+        lcd_print_line(1, "RIGHT FWD (2s)");
+        printf("[Motor Test] RIGHT wheel FORWARD only (left held at 0)\n");
+        motor_left_control(0, true);
+        motor_right_control(MOTOR_SPEED_MAX, true);
+        sleep_ms(2000);
+        car_stop(); sleep_ms(500);
+
+        lcd_print_line(1, "RIGHT REV (2s)");
+        printf("[Motor Test] RIGHT wheel REVERSE only (left held at 0)\n");
+        motor_left_control(0, true);
+        motor_right_control(MOTOR_SPEED_MAX, false);
+        sleep_ms(2000);
+        car_stop(); sleep_ms(500);
     }
 #endif
 
@@ -298,8 +336,8 @@ int main(void)
          * PART 3: INTERACTIVE SENSOR EVENTS (Reset Button & Limit Switch)
          * ==================================================================== */
         if (reset_pressed && !prev_reset_pressed) {
+            /* Reset does NOT touch the solenoid; it only ever follows the limit switch. */
             car_stop();
-            electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
             servo_set_angle(SERVO_PIN, 0);
             servo_reward_on = false;
             if (!buzzer_warning_on) {
@@ -312,14 +350,19 @@ int main(void)
         prev_reset_pressed = reset_pressed;
 
         if (limit_hit && !prev_limit_hit) {
-            /* Limit switch clicked: stop motors, release solenoid, rotate servo 90 deg for 2s */
+            /* Limit switch clicked: stop motors, OPEN solenoid, rotate servo 90 deg for 2s.
+             * Solenoid state follows the limit switch ONLY - never the touch sensor. */
             car_stop();
-            electromagnet_release(ELECTROMAGNET_RELAY_PIN);
+            electromagnet_hold(ELECTROMAGNET_RELAY_PIN); /* energize = OPEN */
             servo_set_angle(SERVO_PIN, 90);
             servo_reward_on = true;
             servo_return_ms = t + SERVO_REWARD_MS;
-            lcd_print_line(1, "WIN! EM:0 SRV:90");
-            printf("[Sensor Event] Limit Switch HIT -> Motors STOP, Solenoid RELEASE, Servo 90 deg for 2s!\n");
+            lcd_print_line(1, "WIN! SOL:OPEN SRV90");
+            printf("[Sensor Event] Limit Switch HIT -> Motors STOP, Solenoid OPEN, Servo 90 deg for 2s!\n");
+        } else if (!limit_hit && prev_limit_hit) {
+            /* Limit switch released: de-energize the solenoid again */
+            electromagnet_release(ELECTROMAGNET_RELAY_PIN);
+            printf("[Sensor Event] Limit Switch RELEASED -> Solenoid back to RELEASED\n");
         }
         prev_limit_hit = limit_hit;
 
@@ -328,7 +371,7 @@ int main(void)
             servo_set_angle(SERVO_PIN, 0);
             servo_reward_on = false;
             if (limit_hit) {
-                lcd_print_line(1, "WIN! EM:0 SRV:0 ");
+                lcd_print_line(1, "WIN! SOL:OPEN SRV0");
             }
             printf("[Servo Event] 2s elapsed -> Servo returned to 0 deg\n");
         }
