@@ -266,7 +266,7 @@ Updated to match your team's exact GPIO assignments from WhatsApp:
 | **7. Reward Servo Motor** (SG90) | Orange/Yellow (`SIG`)<br>Red (`VCC`)<br>Brown/Black (`GND`) | **`GP17`**<br>—<br>— | **Pin 22**<br>Pin 40 (`VBUS` 5V)<br>Any `GND` | **Slice 0B (`50 Hz` PWM)** | Moved to `GP17` so `GP15` is dedicated to Touch Sensor and `GP16` to the Limit Switch. |
 | **8. Maze End Limit Switch** | `NO` (Normally Open)<br>`COM` (Common) | **`GP16`**<br>— | **Pin 21**<br>Any `GND` | Digital Input + Pull-Up | Uses internal pull-up resistor in code (`gpio_pull_up`). |
 | **9. Reset Pushbutton** | Leg 2<br>Leg 1 | **`GP28`**<br>— | **Pin 34**<br>Any `GND` | Digital Input + Pull-Up | One leg to `GND`, other leg to `GP28`. |
-| **10. Electromagnet Relay** | `IN` / `SIG`<br>`VCC`<br>`GND` | **`GP21`**<br>—<br>— | **Pin 27**<br>Pin 40 (`VBUS`)<br>Any `GND` | Digital Output | Controls the electromagnet that holds/drops the metallic reward plate. |
+| **10. Electromagnet Relay** | `IN` / `SIG`<br>`VCC`<br>`GND` | **`GP21`**<br>—<br>— | **Pin 27**<br>Pin 36 (`3V3(OUT)`)<br>Any `GND` | Digital Output (Active-LOW) | Active-LOW relay powered from `3V3(OUT)` so `GP21 = HIGH (3.3V)` turns Green LED 100% OFF and `GP21 = LOW (0V)` turns Green LED ON + closes `COM`/`NO`. |
 
 ---
 
@@ -403,3 +403,8 @@ Here is a step-by-step script you can follow while recording your 2-minute video
 
 
 
+
+
+## 11. Solenoid (JF-0530B) & Servo Rule Update
+- Electromagnet is a **JF-0530B push/pull solenoid, 12 V, ~1 A, 10 mm stroke**. Wire via relay (COM/NO) with its own 12 V supply, common GND, and a 1N4007 flyback diode across the coil. See comment in electromagnet_driver.h.
+- **Servo moves ONLY when the limit switch is pressed** (90 deg). Returns to 0 deg on Reset. Test stages no longer move it.

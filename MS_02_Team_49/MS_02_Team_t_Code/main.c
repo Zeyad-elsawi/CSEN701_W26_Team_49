@@ -34,7 +34,9 @@
  *      - Limit Switch  -> Motors STOP, Electromagnet RELEASE, Servo 90 deg
  *                         ("WIN!"); the actuator test pauses while it is held.
  *   3. ACTUATOR VERIFICATION (Dummy-Control Performance Variation):
- *      Every 2.5 s the next actuator test stage runs; Row 1 of the LCD shows it:
+ *      Every 2.5 s the next actuator test stage runs; Row 1 of the LCD shows it.
+ *  SERVO RULE: the servo moves ONLY when the limit switch is pressed (90 deg);
+ *  it returns to 0 deg only on the Reset button. Stages never move it.
  *          Stage 0: Electromagnet HOLD, Servo 0 deg, Motors Forward 100%
  *          Stage 1: Motors Stop, Servo 45 deg
  *          Stage 2: Motors Backward 50%
@@ -50,9 +52,13 @@
  * ============================================================================
  */
 
+/* Set to 1 to ONLY test the solenoid relay on GP21 (click every 3 s). Set back to 0 afterwards. */
+#define SOLENOID_TEST_ONLY    0
+
 #define LOOP_PERIOD_MS        50u
 #define STAGE_PERIOD_MS       2500u
 #define BUZZER_WARNING_MS     3000u
+#define SERVO_REWARD_MS       2000u
 #define NUM_ACTUATOR_STAGES   8u
 
 static uint32_t now_ms(void)
@@ -78,18 +84,16 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
         case 0:
             /* Motors Forward at Full Speed (255), Electromagnet Holding, Servo 0 deg */
             electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
-            servo_set_angle(SERVO_PIN, 0);
             car_move_forward(MOTOR_SPEED_MAX);
             lcd_update_line(1, "MOT:FWD 100% EM1");
-            printf("[Actuator Test] Motors Forward 255 (100%%), Electromagnet HOLD, Servo 0\n");
+            printf("[Actuator Test] Motors Forward 255 (100%%), Electromagnet HOLD\n");
             break;
 
         case 1:
             /* Stop before reversing (Tutorial 4 requirement) */
             car_stop();
-            servo_set_angle(SERVO_PIN, 45);
-            lcd_update_line(1, "STOP | SRV:45deg");
-            printf("[Actuator Test] Motors STOP, Servo 45 deg\n");
+            lcd_update_line(1, "STOP (pre-REV)");
+            printf("[Actuator Test] Motors STOP\n");
             break;
 
         case 2:
@@ -101,9 +105,8 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
         case 3:
             /* Stop before pivoting */
             car_stop();
-            servo_set_angle(SERVO_PIN, 90);
-            lcd_update_line(1, "STOP | SRV:90deg");
-            printf("[Actuator Test] Motors STOP, Servo 90 deg\n");
+            lcd_update_line(1, "STOP (pre-TURN)");
+            printf("[Actuator Test] Motors STOP\n");
             break;
 
         case 4:
@@ -115,9 +118,8 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
         case 5:
             /* Stop before turning right */
             car_stop();
-            servo_set_angle(SERVO_PIN, 180);
-            lcd_update_line(1, "STOP | SRV:180d");
-            printf("[Actuator Test] Motors STOP, Servo 180 deg\n");
+            lcd_update_line(1, "STOP (pre-TURN)");
+            printf("[Actuator Test] Motors STOP\n");
             break;
 
         case 6:
@@ -130,12 +132,11 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
             /* Reward Release Demo: Stop Motors, Drop Electromagnet, Servo 90 deg + Short Beep */
             car_stop();
             electromagnet_release(ELECTROMAGNET_RELAY_PIN);
-            servo_set_angle(SERVO_PIN, 90);
             if (!buzzer_warning_on) {
                 buzzer_beep_ms(BUZZER_PIN, 100);
             }
-            lcd_update_line(1, "REWARD:SRV90 EM0");
-            printf("[Actuator Test] Reward Drop! Electromagnet RELEASE, Servo 90 deg\n");
+            lcd_update_line(1, "SOLENOID RELEASE");
+            printf("[Actuator Test] Reward Drop! Solenoid RELEASE (servo untouched)\n");
             break;
 
         default:
@@ -164,6 +165,20 @@ int main(void)
     motor_init();
     electromagnet_init(ELECTROMAGNET_RELAY_PIN);
     servo_init(SERVO_PIN);
+
+#if SOLENOID_TEST_ONLY
+    while (true) {
+        electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
+        lcd_print_line(0, "SOLENOID TEST");
+        lcd_print_line(1, "ENERGIZED (2s)");
+        printf("[Solenoid Test] ENERGIZED\n");
+        sleep_ms(2000);
+        electromagnet_release(ELECTROMAGNET_RELAY_PIN);
+        lcd_print_line(1, "RELEASED (3s)");
+        printf("[Solenoid Test] RELEASED\n");
+        sleep_ms(3000);
+    }
+#endif
 
     /* Welcome Banner & All-Connected Hardware Self-Test on Boot */
     lcd_print_line(0, "Team 49 - MS_02");
@@ -195,6 +210,8 @@ int main(void)
     uint32_t last_diag_ms      = now_ms();
     bool     buzzer_warning_on = false;
     uint32_t buzzer_off_ms     = 0;
+    bool     servo_reward_on   = false;
+    uint32_t servo_return_ms   = 0;
 
     /* Initialize previous sensor states from actual hardware so nothing false-triggers at boot */
     bool prev_orb_active    = cap_touch_is_active(CAP_TOUCH_PIN);
@@ -284,6 +301,7 @@ int main(void)
             car_stop();
             electromagnet_hold(ELECTROMAGNET_RELAY_PIN);
             servo_set_angle(SERVO_PIN, 0);
+            servo_reward_on = false;
             if (!buzzer_warning_on) {
                 buzzer_beep_ms(BUZZER_PIN, 80);
             }
@@ -294,12 +312,26 @@ int main(void)
         prev_reset_pressed = reset_pressed;
 
         if (limit_hit && !prev_limit_hit) {
+            /* Limit switch clicked: stop motors, release solenoid, rotate servo 90 deg for 2s */
             car_stop();
             electromagnet_release(ELECTROMAGNET_RELAY_PIN);
             servo_set_angle(SERVO_PIN, 90);
+            servo_reward_on = true;
+            servo_return_ms = t + SERVO_REWARD_MS;
             lcd_print_line(1, "WIN! EM:0 SRV:90");
+            printf("[Sensor Event] Limit Switch HIT -> Motors STOP, Solenoid RELEASE, Servo 90 deg for 2s!\n");
         }
         prev_limit_hit = limit_hit;
+
+        /* Return servo to 0 deg automatically after 2 seconds (SERVO_REWARD_MS) */
+        if (servo_reward_on && (int32_t)(t - servo_return_ms) >= 0) {
+            servo_set_angle(SERVO_PIN, 0);
+            servo_reward_on = false;
+            if (limit_hit) {
+                lcd_print_line(1, "WIN! EM:0 SRV:0 ");
+            }
+            printf("[Servo Event] 2s elapsed -> Servo returned to 0 deg\n");
+        }
 
         /* ====================================================================
          * PART 4: ACTUATOR DUMMY-CONTROL (Runs while Touch Sensor GP15 is held!)

@@ -14,16 +14,26 @@
  *   control signal to the Relay's "IN" pin, and the Relay acts like a heavy-duty
  *   mechanical switch that turns the battery power to the electromagnet ON/OFF.
  *
+ * YOUR PART: JF-0530B push/pull SOLENOID, 12 VDC, ~1 A, 10 mm stroke.
+ *   Energized  (hold)    = plunger is pulled in.
+ *   De-energized (release) = spring pushes the plunger back out.
+ *   It draws ~1 A: NEVER connect it to a Pico pin. Use the relay + external supply.
+ *
  * WIRING:
- *   1. Relay Control Side (To Pico):
- *      - Relay VCC -> Pico VBUS (5V, Physical Pin 40)
- *      - Relay GND -> Pico GND  (Common GND)
+ *   1. Relay control side (to Pico — 3.3V Active-LOW):
+ *      - Relay VCC -> Pico 3V3(OUT) (3.3V, Physical Pin 36)
+ *      - Relay GND -> Pico GND
  *      - Relay IN  -> Pico GP21 (Physical Pin 27)
- *   2. Relay High-Power Switch Side (To Electromagnet & Battery):
- *      - Battery (+)          -> Relay COM (Common screw terminal)
- *      - Relay NO (Norm Open) -> Electromagnet (+) red wire
- *      - Electromagnet (-)    -> Battery (-)
- * ============================================================================
+ *        (GP21 = LOW 0V -> Green LED ON + Relay closes COM-to-NO;
+ *         GP21 = HIGH 3.3V -> 3.3V - 3.3V = 0V -> Green LED OFF + Relay opens)
+ *   2. Relay switch side (solenoid power, SEPARATE from the Pico):
+ *      - Supply (+) -> Relay COM
+ *      - Relay NO   -> Solenoid wire 1
+ *      - Solenoid wire 2 -> Supply (-)   (solenoid has no polarity)
+ *      - Supply (-) also to Pico GND (common ground)
+ *   3. Flyback diode (1N4007) across the solenoid wires, stripe toward supply (+).
+ *      It absorbs the voltage spike when the coil switches off.
+ *   Duty cycle: keep it energized only as long as needed; it heats up. * ============================================================================
  */
 
 #ifndef ELECTROMAGNET_RELAY_PIN
