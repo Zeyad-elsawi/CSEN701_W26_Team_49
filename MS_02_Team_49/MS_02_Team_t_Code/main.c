@@ -115,9 +115,11 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
             break;
 
         case 4:
-            car_turn_left(180);
+            /* Pivoting needs more torque than driving straight (both wheels fight
+             * ground friction + the caster wheel drag), so use full speed here. */
+            car_turn_left(MOTOR_SPEED_MAX);
             lcd_update_line(1, "CAR:TURN LEFT");
-            printf("[Actuator Test] Car Turn Left (180 = 70%%)\n");
+            printf("[Actuator Test] Car Turn Left (255 = 100%%)\n");
             break;
 
         case 5:
@@ -128,9 +130,9 @@ static void run_actuator_stage(uint8_t stage, bool buzzer_warning_on)
             break;
 
         case 6:
-            car_turn_right(180);
+            car_turn_right(MOTOR_SPEED_MAX);
             lcd_update_line(1, "CAR:TURN RIGHT");
-            printf("[Actuator Test] Car Turn Right (180 = 70%%)\n");
+            printf("[Actuator Test] Car Turn Right (255 = 100%%)\n");
             break;
 
         case 7:
