@@ -21,6 +21,4 @@ Prompt 2:
 Prompt 3:
 "Write the Milestone 2 verification application (main.c) and CMakeLists.txt for Raspberry Pi Pico 2 W that reads all sensors through their HAL drivers, displays live sensory status on Row 0 of the 16x2 I2C LCD and synchronizes the RGB LED and 3-second warning buzzer, and dummy-controls all actuators through their drivers by varying motor speeds/directions, electromagnet state, and servo angle."
 
-Prompt 4:
-"Design a MATLAB Stateflow model script and architecture for Project 3: Logic Grid Car that explicitly demonstrates Concurrency, Orthogonality, Broadcasting, and Hierarchy across the Bio-Authentication, Mobility/Maze Navigation, Vision Position Verification (ArUco), and Display subsystems."
 
