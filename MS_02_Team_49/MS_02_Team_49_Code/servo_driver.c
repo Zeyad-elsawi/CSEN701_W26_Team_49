@@ -32,7 +32,7 @@ void servo_set_angle(uint pin, uint8_t angle_deg)
         angle_deg = 180u;
     }
 
-    /* Map 0..180 degrees linearly to 1000..2000 us compare value */
+    /* Map 0..180 degrees linearly to SERVO_MIN_PULSE_US..SERVO_MAX_PULSE_US (500..2400 us) */
     uint16_t pulse_us = SERVO_MIN_PULSE_US +
         ((uint32_t)angle_deg * (SERVO_MAX_PULSE_US - SERVO_MIN_PULSE_US)) / 180u;
 

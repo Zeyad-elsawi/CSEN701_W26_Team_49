@@ -22,35 +22,45 @@
  * ============================================================================
  * Fulfils all Milestone 2 Hardware Tasks:
  *   1. SENSOR VERIFICATION (Both Option A & Option B):
- *      - Reads Capacitive Touch Orb, Maze End Limit Switch, and Reset Button.
- *      - Option A (LED Sync): RGB LED follows the sensors
+ *      - Reads Capacitive Touch Orb (GP15), Maze End Limit Switch (GP16),
+ *        and Reset Pushbutton (GP28).
+ *      - Option A (LED Sync): RGB LED (GP7/GP8/GP9) follows the sensors
  *        (GREEN = Orb touched, RED = Orb released, BLUE = Limit Switch pressed).
- *        Releasing the Orb also sounds the buzzer for 3 seconds (project spec).
- *      - Option B (LCD Display): Row 0 shows live sensor readings
- *        ("O:ON  L:CLR R:0").
+ *        Releasing the Orb also sounds the 2 kHz PWM buzzer (GP6) for 3 seconds.
+ *      - Option B (LCD Display): I2C 16x2 LCD (GP0 SDA, GP1 SCL, addr 0x27)
+ *        Row 0 shows live sensor readings ("O:ON  L:CLR R:0").
  *   2. INTERACTIVE SENSOR EVENTS:
- *      - Reset Button  -> Motors STOP, Servo 0 deg, short beep, test sequence
- *                         restarts at Stage 0. Does NOT touch the solenoid.
- *      - Limit Switch  -> Motors STOP, Servo 90 deg ("WIN!"); the actuator
- *                         test pauses while it is held.
+ *      - Reset Button (GP28) -> Motors STOP, Servo (GP17) returns to 0 deg,
+ *                               short 80 ms beep, test sequence restarts at
+ *                               Stage 0. Does NOT touch the solenoid.
+ *      - Limit Switch (GP16) -> Motors STOP, Solenoid Relay (GP21) energizes
+ *                               (OPENS) while the switch is held and releases
+ *                               when the switch is released; Servo (GP17)
+ *                               rotates to 90 deg for 2 seconds then
+ *                               automatically returns to 0 deg ("WIN!").
+ *                               The actuator test pauses while held.
  *   3. ACTUATOR VERIFICATION (Dummy-Control Performance Variation):
- *      Every 2.5 s the next actuator test stage runs; Row 1 of the LCD shows it.
- *  SERVO RULE: the servo moves ONLY when the limit switch is pressed (90 deg);
- *  it returns to 0 deg only on the Reset button. Stages never move it.
- *  SOLENOID RULE: completely independent of the touch sensor and actuator
- *  stages. It OPENS (energizes) only while the limit switch is held, and is
- *  RELEASED (de-energized) the rest of the time, including right after boot.
- *          Stage 0: Motors Forward 100%
- *          Stage 1: Motors Stop
- *          Stage 2: Motors Backward 50%
- *          Stage 3: Motors Stop
- *          Stage 4: Car Pivot Left 50%
- *          Stage 5: Motors Stop
- *          Stage 6: Car Pivot Right 50%
- *          Stage 7: Motors Stop, short beep
+ *      While the Capacitive Touch Orb (GP15) is held and the Limit Switch is
+ *      clear, the next actuator stage runs every 2.5 s (Row 1 of LCD shows it).
+ *      SERVO RULE: The servo rotates to 90 deg ONLY when the Limit Switch is
+ *      pressed, automatically returns to 0 deg after 2 seconds (SERVO_REWARD_MS),
+ *      and also returns to 0 deg immediately if Reset is pressed. Stages never
+ *      move the servo.
+ *      SOLENOID RULE: Completely independent of the touch sensor and actuator
+ *      stages. It OPENS (energizes) only while the limit switch is held, and is
+ *      RELEASED (de-energized) the rest of the time, including right after boot.
+ *          Stage 0: Motors Forward 100% (speed 255)
+ *          Stage 1: Motors Stop (pre-reverse pause)
+ *          Stage 2: Motors Backward 50% (speed 128)
+ *          Stage 3: Motors Stop (pre-turn pause)
+ *          Stage 4: Car Pivot Left 50% (speed 128)
+ *          Stage 5: Motors Stop (pre-turn pause)
+ *          Stage 6: Car Pivot Right 50% (speed 128)
+ *          Stage 7: Motors Stop, 100 ms beep (end of cycle)
  *
  * All timing is based on the real clock (to_ms_since_boot), so slow LCD
- * writes cannot stretch the 3-second buzzer warning or the stage period.
+ * writes cannot stretch the 3-second buzzer warning, 2-second servo window,
+ * or the 2.5-second stage period.
  * ============================================================================
  */
 

@@ -399,9 +399,9 @@ Here is a step-by-step script you can follow while recording your 2-minute video
    - **Forward/backward work but the pivot stages don't move either wheel (even lifted):** each motor's two inputs are paired differently from `motor_driver.h`, so a turn drives both inputs of a motor to the same level (brake). Fix the pairing in `motor_driver.h` (currently `GP2`+`GP5` and `GP4`+`GP3`).
    - **To check each wheel on its own:** set `MOTOR_TEST_ONLY` to `1` in `main.c`, rebuild, and watch `LEFT FWD` / `LEFT REV` / `RIGHT FWD` / `RIGHT REV`. Set it back to `0` afterwards.
 4. **RGB LED colors are inverted (e.g., turns OFF when it should be ON):**
-   - That means your RGB LED is Common-Anode instead of Common-Cathode. Just open `MS_02_Team_t_Code/rgb_led_driver.c` and change `#define RGB_ACTIVE_HIGH 1` to `0`!
+   - That means your RGB LED is Common-Anode instead of Common-Cathode. Just open `MS_02_Team_49_Code/rgb_led_driver.c` and change `#define RGB_ACTIVE_HIGH 1` to `0`!
 5. **Relay clicks OFF when it should click ON:**
-   - Open `MS_02_Team_t_Code/electromagnet_driver.c` and change `#define RELAY_ON_LEVEL 1` to `0`!
+   - Open `MS_02_Team_49_Code/electromagnet_driver.c` and change `#define RELAY_ON_LEVEL 1` to `0`!
 
 
 

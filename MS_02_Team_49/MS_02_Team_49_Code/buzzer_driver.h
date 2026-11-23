@@ -27,7 +27,7 @@
 /* Initialize the buzzer GPIO pin (starts OFF) */
 void buzzer_init(uint pin);
 
-/* Turn the active buzzer ON (continuous beep) */
+/* Turn the passive PWM buzzer tone ON (~2 kHz square wave) */
 void buzzer_on(uint pin);
 
 /* Turn the buzzer OFF (silent) */

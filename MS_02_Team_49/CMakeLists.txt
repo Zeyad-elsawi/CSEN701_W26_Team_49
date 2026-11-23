@@ -14,20 +14,20 @@ pico_sdk_init()
 
 # Explicitly list every .c file (Tutorial 4 Slide 22 requirement)
 add_executable(ms_02_team_49
-    MS_02_Team_t_Code/main.c
-    MS_02_Team_t_Code/cap_touch_sensor.c
-    MS_02_Team_t_Code/limit_switch.c
-    MS_02_Team_t_Code/button_driver.c
-    MS_02_Team_t_Code/lcd_driver.c
-    MS_02_Team_t_Code/rgb_led_driver.c
-    MS_02_Team_t_Code/buzzer_driver.c
-    MS_02_Team_t_Code/motor_driver.c
-    MS_02_Team_t_Code/electromagnet_driver.c
-    MS_02_Team_t_Code/servo_driver.c
+    MS_02_Team_49_Code/main.c
+    MS_02_Team_49_Code/cap_touch_sensor.c
+    MS_02_Team_49_Code/limit_switch.c
+    MS_02_Team_49_Code/button_driver.c
+    MS_02_Team_49_Code/lcd_driver.c
+    MS_02_Team_49_Code/rgb_led_driver.c
+    MS_02_Team_49_Code/buzzer_driver.c
+    MS_02_Team_49_Code/motor_driver.c
+    MS_02_Team_49_Code/electromagnet_driver.c
+    MS_02_Team_49_Code/servo_driver.c
 )
 
 target_include_directories(ms_02_team_49 PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/MS_02_Team_t_Code"
+    "${CMAKE_CURRENT_SOURCE_DIR}/MS_02_Team_49_Code"
 )
 
 # Link standard Pico libraries + MCAL hardware peripherals (Tutorial 4: ADC, PWM, I2C, Clocks)

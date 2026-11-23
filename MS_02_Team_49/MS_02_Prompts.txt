@@ -4,21 +4,21 @@ Project: Vehicles Theme - Project 3: Logic Grid Car
 ======================================================================
 
 Prompt 1:
-"Act as a professional embedded systems engineer, analyze the docs folder in MS_02_Team_49 (MS_02 Description, Project embedded, and Tutorial 4) and document the full project architecture, hardware inventory, and RP2040 layered driver standards."
+"Act as a professional embedded systems engineer, analyze the docs folder in MS_02_Team_49 (MS_02 Description, Project embedded, and Tutorial 4) and document the full project architecture, hardware inventory, and RP2040/RP2350 layered driver standards."
 
 Prompt 2:
-"Design modular HAL drivers (.h and .c pairs) following Tutorial 4's 3-layer architecture (Application -> HAL -> MCAL Pico SDK) for the Logic Grid Car components:
-1. Capacitive Touch Sensor (TTP223) on GP16 for Bio-Authentication gating.
-2. Roller Lever Limit Switch on GP17 (with internal pull-up) for Maze Endgame detection.
-3. Pushbutton on GP18 (with internal pull-up) for System Reset.
-4. I2C 1602 LCD Module (HW-61 / PCF8574T at 0x27 on I2C0 GP4/GP5) for displaying live sensory data.
-5. RGB LED Module on GP10/GP11/GP12 for Bio-Authentication (Green/Red) and Endgame (Blue) status.
-6. 5V Buzzer on GP13 for the 3-second authentication-loss warning.
-7. Dual DC TT Gear Motors with L298N H-Bridge on GP8/GP9 (20 kHz PWM on Slice 4) and direction pins GP6/GP7 & GP19/GP20 with 1 ms dead-time direction reversal protection.
-8. Electromagnet via Relay Module on GP21 for holding and dropping the metallic reward plate.
-9. Micro Servo Motor (SG90) on GP15 (50 Hz PWM on Slice 7B) for rotating 90 degrees for 2 seconds."
+"Design modular HAL drivers (.h and .c pairs) inside MS_02_Team_49_Code following Tutorial 4's 3-layer architecture (Application -> HAL -> MCAL Pico SDK) for our Logic Grid Car hardware pinout:
+1. I2C 1602 LCD Module (HW-61 / PCF8574T at 0x27, with 0x3F fallback and 2 ms non-blocking I2C timeout) on I2C0 GP0 (SDA) and GP1 (SCL) for displaying live sensory data.
+2. Dual DC TT Gear Motors with L298N H-Bridge using direction/PWM pins GP4 & GP3 (Left motor forward/reverse) and GP2 & GP5 (Right motor forward/reverse) plus optional ENA/ENB on GP10 & GP11 (20 kHz PWM on Slice 5) with 1 ms dead-time direction reversal protection.
+3. 2-Leg Passive Piezo Buzzer on GP6 (driven at ~2 kHz PWM tone) for the 3-second authentication-loss warning and confirmation chirps.
+4. RGB LED Module on GP7 (Red), GP8 (Green), and GP9 (Blue) for Bio-Authentication (Green/Red) and Endgame (Blue) status.
+5. Capacitive Touch Sensor (TTP223) on GP15 for Bio-Authentication gating.
+6. Roller Lever Limit Switch on GP16 (with internal pull-up, active-LOW) for Maze Endgame detection.
+7. Micro Servo Motor (SG90) on GP17 (50 Hz PWM on Slice 0B, 500..2400 us pulse width) for rotating 90 degrees for 2 seconds upon reaching the limit switch.
+8. Electromagnet / JF-0530B Solenoid via Relay Module on GP21 for actuating the reward mechanism when the limit switch is triggered.
+9. Pushbutton on GP28 (with internal pull-up, active-LOW) for System Reset."
 
 Prompt 3:
-"Write the Milestone 2 verification application (main.c) and CMakeLists.txt for Raspberry Pi Pico 2 W that reads all sensors through their HAL drivers, displays live sensory status on Row 0 of the 16x2 I2C LCD and synchronizes the RGB LED and 3-second warning buzzer, and dummy-controls all actuators through their drivers by varying motor speeds/directions, electromagnet state, and servo angle."
+"Write the Milestone 2 verification application (main.c) and CMakeLists.txt for Raspberry Pi Pico 2 W that reads all sensors through their HAL drivers, displays live sensory status on Row 0 of the 16x2 I2C LCD, synchronizes the RGB LED (Red/Green/Blue) and 3-second warning buzzer when the hand leaves the touch orb (GP15), energizes the solenoid (GP21) and rotates the servo (GP17) to 90 degrees for 2 seconds (automatically returning to 0 degrees) only when the limit switch (GP16) is triggered, and dummy-controls the car motors across 8 stages every 2.5 seconds while the capacitive touch sensor is active."
 
 

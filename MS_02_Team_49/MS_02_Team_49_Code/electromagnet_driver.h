@@ -40,7 +40,7 @@
 #define ELECTROMAGNET_RELAY_PIN 21
 #endif
 
-/* Initialize the relay control pin (starts energized/holding or de-energized) */
+/* Initialize the relay control pin (starts de-energized / released) */
 void electromagnet_init(uint pin);
 
 /* Energize the electromagnet to HOLD the metallic reward plate */
