@@ -13,8 +13,8 @@ set(CMAKE_CXX_STANDARD 17)
 pico_sdk_init()
 
 # FreeRTOS-Kernel integration (Tutorial 7 Appendix A4).
-# Clone FreeRTOS-Kernel next to pico-sdk or set FREERTOS_KERNEL_PATH before building with RTOS.
-if(DEFINED FREERTOS_KERNEL_PATH OR DEFINED ENV{FREERTOS_KERNEL_PATH})
+# Auto-detects FreeRTOS-Kernel cloned next to pico-sdk OR via FREERTOS_KERNEL_PATH.
+if(DEFINED FREERTOS_KERNEL_PATH OR DEFINED ENV{FREERTOS_KERNEL_PATH} OR EXISTS "${PICO_SDK_PATH}/../FreeRTOS-Kernel")
     include(FreeRTOS_Kernel_import.cmake)
     set(USE_FREERTOS ON)
 else()

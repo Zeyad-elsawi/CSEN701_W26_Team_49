@@ -20,10 +20,12 @@ from typing import Optional, TypedDict
 
 
 class VisionState(TypedDict):
+    # Coordinate convention: (row=0, col=0) is TOP-LEFT of overhead warped maze;
+    # row increases downward (0..maze_rows-1), col increases rightward (0..maze_cols-1).
     visible: bool                 # True if car ArUco marker is currently tracked
     row: Optional[int]            # 0 .. maze_rows - 1, or None if not visible
     col: Optional[int]            # 0 .. maze_cols - 1, or None if not visible
-    heading_deg: Optional[float]  # 0..360 deg marker orientation, or None
+    heading_deg: Optional[float]  # 0=North(up), 90=East(right), 180=South, 270=West
     timestamp: float              # time.monotonic() of last update
 
 

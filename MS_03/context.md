@@ -133,10 +133,10 @@ Single-core FreeRTOS (`configNUMBER_OF_CORES=1`, tick `1000 Hz`, larger priority
 | `comm_task` | USB-serial RX parser (`protocol.c`) & TX drain (`xUsbTxMutex`) | 20 ms (`vTaskDelayUntil`) | ~2 ms | 4 | 1024 |
 | `supervisor_task` | runs `sm_handle_event()`; dispatches output queues | blocks on `xEventQueue` (50 ms timeout) | ~2 ms | 3 | 768 |
 | `feedback_task` | sole owner of RGB, buzzer, electromagnet relay, servo | blocks on `xFeedbackQueue` | ~1 ms | 2 | 384 |
-| `display_task` | sole owner of I2C LCD (`xI2cMutex`), `lcd_update_line()` | 500 ms (`vTaskDelayUntil`) | ~8–16 ms *(after driver fix)* | 1 | 512 |
+| `display_task` | sole owner of I2C LCD (`xI2cMutex`), `lcd_update_line()` | 500 ms (`vTaskDelayUntil`) | ~22 ms when changed, 0 ms idle *(100 kHz I2C)* | 1 | 512 |
 
 RM sanity check (estimates — Member 6 must verify with real measurements):
-$U \approx \frac{1}{20} + \frac{2}{20} + \frac{2}{50} + \frac{1}{100} + \frac{16}{500} = 0.232 \le 0.743$ ($n=5$ bound) $\Rightarrow$ comfortably schedulable.
+$U \approx \frac{1}{20} + \frac{2}{20} + \frac{2}{50} + \frac{1}{100} + \frac{22}{500} = 0.244 \le 0.743$ ($n=5$ bound) $\Rightarrow$ comfortably schedulable.
 
 **Primitives:** `xEventQueue`, `xMotorQueue`, `xFeedbackQueue`, `xTxQueue`, `xDisplayMailbox` (len-1 `xQueueOverwrite`), `xSysEvents` event group (`BIT_MOTION_ABORT`, `BIT_ORB_ACTIVE`), `xI2cMutex`, `xUsbTxMutex`, and FreeRTOS software timers (3 s buzzer, 1 s desync, 2 s servo).
 

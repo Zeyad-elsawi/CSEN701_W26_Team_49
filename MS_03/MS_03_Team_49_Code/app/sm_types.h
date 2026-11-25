@@ -22,12 +22,19 @@
 #define SM_CODE_MAX_LEN      8u
 #define SM_TX_LINE_MAX_LEN  64u
 
-/* Car heading on the maze grid (arrows are car-relative; Decision L3) */
+/*
+ * Maze Grid Coordinate Convention (shared by C array, OpenCV warp, & HTML table):
+ *   - Origin (row = 0, col = 0) is TOP-LEFT of the overhead maze view.
+ *   - row increases DOWNWARD  (0 .. MAZE_ROWS - 1)
+ *   - col increases RIGHTWARD (0 .. MAZE_COLS - 1)
+ *
+ * Car heading on the maze grid (arrows are car-relative; Decision L3):
+ */
 typedef enum {
-    HEADING_NORTH = 0,   /* +row */
-    HEADING_EAST  = 1,   /* +col */
-    HEADING_SOUTH = 2,   /* -row */
-    HEADING_WEST  = 3    /* -col */
+    HEADING_NORTH = 0,   /* Up    on overhead view: row - 1 */
+    HEADING_EAST  = 1,   /* Right on overhead view: col + 1 */
+    HEADING_SOUTH = 2,   /* Down  on overhead view: row + 1 */
+    HEADING_WEST  = 3    /* Left  on overhead view: col - 1 */
 } car_heading_t;
 
 /* Car-relative directional commands from the Web UI */

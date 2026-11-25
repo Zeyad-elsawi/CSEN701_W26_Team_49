@@ -17,16 +17,22 @@
 /* --- Phase 1: 4-Digit Clue Code --- */
 #define CLUE_CODE_STR           "4915"
 
-/* --- A3 Paper Maze Geometry Placeholders (update once chassis & board are measured) --- */
+/*
+ * --- A3 Paper Maze Geometry Placeholders (update once chassis & board are measured) ---
+ * Coordinate convention (matches OpenCV image & HTML grid):
+ *   (row=0, col=0) = TOP-LEFT; row grows DOWN (0..MAZE_ROWS-1), col grows RIGHT (0..MAZE_COLS-1).
+ *   Default START = bottom-left (MAZE_ROWS-1, 0) facing NORTH (row - 1).
+ *   Default END   = top-right   (0, MAZE_COLS-1).
+ */
 #define MAZE_COLS               4u
 #define MAZE_ROWS               2u
 #define MAZE_CELL_MM            100u
 
-#define MAZE_START_ROW          0u
+#define MAZE_START_ROW          (MAZE_ROWS - 1u)
 #define MAZE_START_COL          0u
-#define MAZE_START_HEADING      0u   /* 0=N (+row), 1=E (+col), 2=S (-row), 3=W (-col) */
+#define MAZE_START_HEADING      0u   /* 0=NORTH (row-1), 1=EAST (col+1), 2=SOUTH (row+1), 3=WEST (col-1) */
 
-#define MAZE_END_ROW            (MAZE_ROWS - 1u)
+#define MAZE_END_ROW            0u
 #define MAZE_END_COL            (MAZE_COLS - 1u)
 
 /* --- Timing Constants (ms) --- */

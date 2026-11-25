@@ -82,7 +82,7 @@ These 3 files are the glue that lets all 7 members build and test **independentl
 | `AUTH <0\|1>\n` | `protocol_fmt_auth()` | Capacitive orb state (`1`=Green/ready, `0`=Red + 3 s buzzer) |
 | `ERR AUTH_FAILED\n` | `protocol_fmt_auth_failed()` | UI shows `"AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE."` |
 | `STEP_DONE\n` | `protocol_fmt_step_done()` | Physical step finished; laptop queries camera & sends `CELL r c` or `LOST` |
-| `POS <r> <c> <h>\n` | `protocol_fmt_pos()` | Virtual car position + heading (`h`: `0=N, 1=E, 2=S, 3=W`) |
+| `POS <r> <c> <h>\n` | `protocol_fmt_pos()` | Virtual car position + heading (`(0,0)`=top-left; `h`: `0=N(r-1), 1=E(c+1), 2=S(r+1), 3=W(c-1)`) |
 | `STATUS <SYNCED\|DESYNC\|NOT_VISIBLE>\n` | `protocol_fmt_status()` | UI shows `"SYNCED"`, `"DESYNC DETECTED"`, or `"car NOT VISIBLE"` |
 | `WIN\n` | `protocol_fmt_win()` | Verified win $\rightarrow$ UI shows `"You have successfully completed the maze!"` |
 | `STATE <name>\n` | `protocol_fmt_state()` | Current state badge for UI/debugging |
