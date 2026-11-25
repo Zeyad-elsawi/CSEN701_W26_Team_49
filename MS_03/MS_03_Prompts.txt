@@ -1,0 +1,7 @@
+Milestone 3 (MS_03) - Team 49 Prompts Log
+Course: CSEN701 Embedded Systems Architecture
+Project: Vehicles Theme - Project 3: Logic Grid Car
+======================================================================
+
+(Add concise summaries of prompts used during MS_03 coding and debugging here.
+Do NOT paste entire chat histories.)
