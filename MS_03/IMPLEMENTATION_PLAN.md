@@ -2,6 +2,7 @@
 
 - **Course:** CSEN701 — Embedded Systems Architecture (GUC)
 - **Team Target Finish Date:** **Saturday, 28 November 2026** *(4-day sprint: Nov 25–28; official course submission closes Dec 15)*
+- **Scope of This Plan:** **100% Software & Stateflow Modeling** *(no physical/mechanical tasks included)*
 - **GitHub Repo:** `Zeyad-elsawi/CSEN701_W26_Team_49`, folder `MS_03/`
 - **Already Completed (Base + Contracts Ready & Verified):**
   - All 9 HAL hardware drivers in `MS_03_Team_49_Code/drivers/` are copied from MS_02, fixed (2.5 kHz valid PWM divider on GP2–GP5, confirmed Active-HIGH relay on GP21, ~9× faster non-blocking LCD with dirty cache and no HAL `printf`, non-blocking debounced sensors, RTOS-aware delays), and compile cleanly for `pico2_w`.
@@ -18,16 +19,14 @@ flowchart LR
         UI["Browser UI<br/>(Member 1: laptop_web/)"]
         Flask["Flask Server + Serial Bridge<br/>(Member 1: laptop_web/)"]
         CV["OpenCV ArUco Vision<br/>(Member 2: laptop_vision/)"]
-        Cam["Overhead USB Webcam"]
-        Cam --> CV
         CV -->|"Contract B: get_latest_state()"| Flask
         UI <-->|"HTTP / SSE"| Flask
     end
 
     subgraph Pico ["Raspberry Pi Pico 2 W (FreeRTOS, 1 Core)"]
-        Comm["comm_task + protocol.c<br/>(Member 1 + M6/7: comms/)"]
-        RTOS["6 FreeRTOS Tasks, Queues & Mutexes<br/>(Members 6 & 7: tasks/, app/main.c)"]
-        SM["Game State Machine & Motion Logic<br/>(Members 4 & 5: app/state_machine.*)"]
+        Comm["comm_task + protocol.c<br/>(M1 parser + M7 task)"]
+        RTOS["FreeRTOS Kernel, Sync Objects & 6 Tasks<br/>(Members 5, 6 & 7: tasks/, app/main.c)"]
+        SM["Pure-C Game State Machine<br/>(Member 4: app/state_machine.*, config.h)"]
         HAL["9 Fixed HAL Drivers<br/>(DONE: drivers/)"]
         Comm <-->|"Contract C: sm_types.h"| RTOS
         RTOS <-->|"Contract C: sm_types.h"| SM
@@ -42,17 +41,19 @@ flowchart LR
 
 ---
 
-## 2. Team Ownership Map (Zero File Conflicts)
+## 2. Software Team Ownership Map (Zero File Conflicts)
 
-Each member owns specific folders/files so all 7 members can work in parallel on Git without overwriting each other's code:
+Because FreeRTOS bring-up + 6 tasks + synchronization is the heaviest embedded subsystem, **Members 5, 6, and 7** split the RTOS work across 3 non-overlapping filesets, while **Member 4** owns the pure-C state machine. Every file has **one single owner** so all 7 members can push to Git in parallel with zero merge conflicts:
 
-| Member(s) | Role | Owned Files / Folders | Uses Contract |
+| Member | Role | Exact Owned Files / Folders | Uses Contract |
 | :--- | :--- | :--- | :--- |
-| **Member 1** | **Web UI + Communication** | `MS_03_Team_49_Code/laptop_web/`<br>`MS_03_Team_49_Code/comms/protocol.c` *(header `protocol.h` ready)* | Contract A & Contract B |
-| **Member 2** | **AI Vision Script (ArUco)** | `MS_03_Team_49_Code/laptop_vision/` *(stub `vision_tracker.py` ready)* | Contract B + `app/config.h` grid |
+| **Member 1** | **Web UI + Serial Protocol** | `MS_03_Team_49_Code/laptop_web/` (`app.py`, `serial_bridge.py`, `templates/`, `static/`)<br>`MS_03_Team_49_Code/comms/protocol.c` *(header `protocol.h` ready)* | Contract A & Contract B |
+| **Member 2** | **AI Vision Script (OpenCV/ArUco)** | `MS_03_Team_49_Code/laptop_vision/calibrate.py`<br>`MS_03_Team_49_Code/laptop_vision/vision_tracker.py` *(stub ready)* | Contract B + `app/config.h` grid |
 | **Member 3** | **MATLAB Stateflow Chart** | `MS_03/MS_03_Team_49_Diagram.slx` | Mirrors `app/state_machine.*` & `drivers/` |
-| **Members 4 & 5** | **State Machine + Motion Calibration** | `MS_03_Team_49_Code/app/state_machine.h/.c`<br>`MS_03_Team_49_Code/app/config.h`<br>Physical car calibration & maze station | Contract A & Contract C (`app/sm_types.h`) |
-| **Members 6 & 7** | **FreeRTOS Scheduling & Integration** | `MS_03_Team_49_Code/tasks/`<br>`MS_03_Team_49_Code/app/main.c`<br>`FreeRTOSConfig.h` + `CMakeLists.txt` | Contract C (`app/sm_types.h`) + `FreeRTOS-Kernel` |
+| **Member 4** | **Embedded State Machine (Pure C)** | `MS_03_Team_49_Code/app/state_machine.h`<br>`MS_03_Team_49_Code/app/state_machine.c`<br>`MS_03_Team_49_Code/app/config.h` | Contract A & Contract C (`app/sm_types.h`) |
+| **Member 5** | **RTOS Part 1 — I/O Worker Tasks** | `MS_03_Team_49_Code/tasks/sensor_task.h/.c`<br>`MS_03_Team_49_Code/tasks/feedback_task.h/.c`<br>`MS_03_Team_49_Code/tasks/display_task.h/.c` | Contract C + `rtos_objects.h` + `drivers/` |
+| **Member 6** | **RTOS Part 2 — Kernel, Sync & RM Proof** | `MS_03_Team_49_Code/FreeRTOSConfig.h`<br>`MS_03_Team_49_Code/FreeRTOSConfig_examples_common.h`<br>`MS_03_Team_49_Code/tasks/rtos_objects.h/.c`<br>Rate Monotonic & stack justification table | Contract C + `FreeRTOS-Kernel` |
+| **Member 7** | **RTOS Part 3 — Control/Comms Tasks & Wiring** | `MS_03_Team_49_Code/tasks/motor_task.h/.c`<br>`MS_03_Team_49_Code/tasks/comm_task.h/.c`<br>`MS_03_Team_49_Code/tasks/supervisor_task.h/.c`<br>`MS_03_Team_49_Code/app/main.c` + `CMakeLists.txt` | Contract A & C + `rtos_objects.h` + `state_machine.h` |
 
 ---
 
@@ -62,7 +63,7 @@ These 3 files are the glue that lets all 7 members build and test **independentl
 
 ### 3.1 Contract A — USB-Serial ASCII Protocol (`comms/protocol.h`, Member 1 $\leftrightarrow$ Members 4/5/6/7)
 - **Transport:** USB CDC (`COM5` @ `115200` baud, 8N1), newline-terminated (`\n`), max line length `64` bytes (`PROTOCOL_MAX_LINE_LEN`).
-- **Locked decisions:** Laptop hosts Flask; arrows are **car-relative**; reward = **electromagnet OFF (Active-HIGH `GP21=LOW`) + servo 90° for 2 s + 1 step back**; reset is **manual return to START** (firmware resets state & re-arms electromagnet).
+- **Locked decisions:** Laptop hosts Flask; arrows are **car-relative**; reward = **electromagnet OFF (Active-HIGH `GP21=LOW`) + servo 90° for 2 s + 1 step back**; reset is **software state reset** (stops motors, re-arms electromagnet, resets servo & virtual coordinates, returns UI to keypad).
 
 **Laptop $\rightarrow$ Pico (`protocol_parse_line()` parses into `sys_event_t`):**
 | Command | Parsed `sys_event_type_t` | Meaning | Example |
@@ -81,7 +82,7 @@ These 3 files are the glue that lets all 7 members build and test **independentl
 | `ERR CODE_INVALID\n` | `protocol_fmt_code_invalid()` | UI shows `"CODE INVALID: ACCESS DENIED."` |
 | `AUTH <0\|1>\n` | `protocol_fmt_auth()` | Capacitive orb state (`1`=Green/ready, `0`=Red + 3 s buzzer) |
 | `ERR AUTH_FAILED\n` | `protocol_fmt_auth_failed()` | UI shows `"AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE."` |
-| `STEP_DONE\n` | `protocol_fmt_step_done()` | Physical step finished; laptop queries camera & sends `CELL r c` or `LOST` |
+| `STEP_DONE\n` | `protocol_fmt_step_done()` | Step finished; laptop queries vision tracker & sends `CELL r c` or `LOST` |
 | `POS <r> <c> <h>\n` | `protocol_fmt_pos()` | Virtual car position + heading (`(0,0)`=top-left; `h`: `0=N(r-1), 1=E(c+1), 2=S(r+1), 3=W(c-1)`) |
 | `STATUS <SYNCED\|DESYNC\|NOT_VISIBLE>\n` | `protocol_fmt_status()` | UI shows `"SYNCED"`, `"DESYNC DETECTED"`, or `"car NOT VISIBLE"` |
 | `WIN\n` | `protocol_fmt_win()` | Verified win $\rightarrow$ UI shows `"You have successfully completed the maze!"` |
@@ -104,38 +105,38 @@ tracker.get_latest_state() -> VisionState
 - On `STEP_DONE` from Pico, Member 1 reads `tracker.get_latest_state()` (debounced over `N` frames) and sends `CELL <r> <c>` or `LOST`.
 - Whenever `visible` flips to `False` during gameplay, Member 1 sends `LOST` until the marker is seen again.
 
-### 3.3 Contract C — Pico Internal Queues & Events (`app/sm_types.h`, Members 4/5 $\leftrightarrow$ Members 6/7)
-All structs and enums are **already defined in `app/sm_types.h`** with **zero FreeRTOS headers** so Member 4 can write and unit-test `app/state_machine.c` standalone, while Members 6 & 7 pass the exact same structs through FreeRTOS queues:
+### 3.3 Contract C — Pico Internal Queues & Events (`app/sm_types.h`, Member 4 $\leftrightarrow$ Members 5/6/7)
+All structs and enums are **already defined in `app/sm_types.h`** with **zero FreeRTOS headers** so Member 4 can write and unit-test `app/state_machine.c` standalone, while Members 5, 6 & 7 pass the exact same structs through FreeRTOS queues:
 
 - **Input Events (`sys_event_t` via `xEventQueue` $\rightarrow$ `supervisor_task`):**
-  - Sensors (`sensor_task`): `EV_ORB_ON`, `EV_ORB_OFF`, `EV_LIMIT_HIT`, `EV_LIMIT_RELEASED`, `EV_RESET_PRESSED`
-  - Laptop (`comm_task`): `EV_CMD_KEY`, `EV_CMD_MOVE`, `EV_CMD_RESET`, `EV_CMD_PING`, `EV_VISION_CELL`, `EV_VISION_LOST`
-  - Motors (`motor_task`): `EV_STEP_FINISHED`, `EV_STEP_ABORTED`
-  - Timers (FreeRTOS): `EV_TIMER_DESYNC_DONE`, `EV_TIMER_SERVO_DONE`, `EV_TIMER_BUZZER_DONE`
-- **Output Actions (dispatched by `supervisor_task`):**
-  - `motor_cmd_t` $\rightarrow$ `xMotorQueue` $\rightarrow$ `motor_task` (`MOTOR_CMD_STOP`, `FWD_STEP`, `BACK_STEP`, `PIVOT_LEFT`, `PIVOT_RIGHT`)
-  - `feedback_cmd_t` $\rightarrow$ `xFeedbackQueue` $\rightarrow$ `feedback_task` (RGB color, buzzer on/off, electromagnet hold/release, servo angle)
-  - `display_msg_t` $\rightarrow$ `xDisplayMailbox` (len-1 `xQueueOverwrite`) $\rightarrow$ `display_task` (`row0[17]`, `row1[17]`)
-  - `tx_msg_t` $\rightarrow$ `xTxQueue` $\rightarrow$ `comm_task` (`line[64]`)
+  - Sensors (`sensor_task` — M5): `EV_ORB_ON`, `EV_ORB_OFF`, `EV_LIMIT_HIT`, `EV_LIMIT_RELEASED`, `EV_RESET_PRESSED`
+  - Laptop (`comm_task` — M7): `EV_CMD_KEY`, `EV_CMD_MOVE`, `EV_CMD_RESET`, `EV_CMD_PING`, `EV_VISION_CELL`, `EV_VISION_LOST`
+  - Motors (`motor_task` — M7): `EV_STEP_FINISHED`, `EV_STEP_ABORTED`
+  - Timers (`rtos_objects` — M6): `EV_TIMER_DESYNC_DONE`, `EV_TIMER_SERVO_DONE`, `EV_TIMER_BUZZER_DONE`
+- **Output Actions (dispatched by `supervisor_task` — M7):**
+  - `motor_cmd_t` $\rightarrow$ `xMotorQueue` $\rightarrow$ `motor_task` (M7): `MOTOR_CMD_STOP`, `FWD_STEP`, `BACK_STEP`, `PIVOT_LEFT`, `PIVOT_RIGHT`
+  - `feedback_cmd_t` $\rightarrow$ `xFeedbackQueue` $\rightarrow$ `feedback_task` (M5): RGB color, buzzer on/off, electromagnet hold/release, servo angle
+  - `display_msg_t` $\rightarrow$ `xDisplayMailbox` (len-1 `xQueueOverwrite`) $\rightarrow$ `display_task` (M5): `row0[17]`, `row1[17]`
+  - `tx_msg_t` $\rightarrow$ `xTxQueue` $\rightarrow$ `comm_task` (M7): `line[64]`
 
 ---
 
-## 4. Detailed Workstreams Per Member
+## 4. Detailed Software Workstreams Per Member
 
 ### Member 1 — Web Interface & Communication (`laptop_web/` + `comms/protocol.c`)
-**Goal:** Implement the USB-serial parser/formatters and the browser game interface.
+**Goal:** Implement the USB-serial parser/formatters in C and the Flask browser UI + Python serial bridge.
 
 **Tasks:**
 1. **`comms/protocol.c` (C — header `comms/protocol.h` is already created!):**
    - Implement `protocol_parse_line()` and all `protocol_fmt_*()` functions; reject overlong/malformed/out-of-range inputs safely (error handling is graded in MS_03).
-   - Add `comms/protocol.c` to `CMakeLists.txt`.
+   - *(Note: Member 7 owns `CMakeLists.txt` and will register `comms/protocol.c` in the build.)*
 2. **`laptop_web/serial_bridge.py` (Python + `pyserial`):**
    - Install `pyserial` (`pip install pyserial`).
-   - Open `COM5` @ `115200` baud in a background thread; handle disconnect/reconnect cleanly without crashing Flask.
-   - Include a **`--mock` mode** (simulated Pico) so the web UI can be tested on any laptop without hardware plugged in.
+   - Open `COM5` @ `115200` baud in a background thread; handle disconnect/reconnect cleanly without crashing Flask; ignore `# ...` debug lines in protocol parsing while printing them to console.
+   - Include a **`--mock` mode** (simulated Pico + simulated `VisionTracker`) so the web UI can be tested on any laptop without hardware.
 3. **`laptop_web/app.py`, `templates/index.html`, `static/app.js`, `static/style.css` (Flask):**
    - **Phase 1 screen:** Only 4-digit keypad + `START` button (maze & arrows hidden). Wrong code $\rightarrow$ `"CODE INVALID: ACCESS DENIED."`.
-   - **Phase 2–4 screen:** Visual maze grid (`MAZE_COLS × MAZE_ROWS`, A3 configurable), virtual car icon with heading arrow, 4 arrow controls (`UP`, `DOWN`, `LEFT`, `RIGHT`), `RESET` button, and real-time status banner (SSE or fast polling).
+   - **Phase 2–4 screen:** Visual maze grid (`MAZE_COLS × MAZE_ROWS`, configurable), virtual car icon with heading arrow, 4 arrow controls (`UP`, `DOWN`, `LEFT`, `RIGHT`), `RESET` button, and real-time status banner (SSE or fast polling).
    - **Exact required UI strings (from `Project embedded.pdf`):**
      - `"CODE INVALID: ACCESS DENIED."`
      - `"AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE."`
@@ -148,23 +149,22 @@ All structs and enums are **already defined in `app/sm_types.h`** with **zero Fr
 ---
 
 ### Member 2 — AI Vision Script (`laptop_vision/`)
-**Goal:** Overhead USB webcam tracks an ArUco marker on the car roof and reliably outputs its maze cell `(row, col)`.
+**Goal:** Implement OpenCV ArUco tracking + 4-point homography calibration outputting thread-safe `(row, col, heading_deg, visible)`.
 
 **Tasks:**
-1. **Generate & Print Markers:** Generate `DICT_4X4_50` ArUco marker ID `0` for the car roof (plus optional IDs `1–4` for the 4 corners of the A3 sheet for automatic homography).
-2. **Board Calibration (`laptop_vision/calibrate.py`):**
-   - Compute 4-point perspective transform (**homography**, `cv2.getPerspectiveTransform` / `cv2.warpPerspective`) from the 4 corners of the A3 sheet (corner markers or saved `calibration.json`).
-   - Map warped `(x, y)` center of the car marker to `(row, col)` matching `MAZE_COLS`, `MAZE_ROWS` in `app/config.h`.
-3. **Complete `laptop_vision/vision_tracker.py` (stub is already created!):**
+1. **Calibration & Marker Helper (`laptop_vision/calibrate.py`):**
+   - Compute 4-point perspective transform (**homography**, `cv2.getPerspectiveTransform` / `cv2.warpPerspective`) from 4 corner ArUco markers (`DICT_4X4_50` IDs `1–4`) or interactive 4-corner clicks saved to `calibration.json` (plus an optional helper flag to save printable marker PNGs).
+   - Map warped `(x, y)` center of the car marker (ID `0`) to `(row, col)` matching `(0,0) = top-left` and `MAZE_COLS`, `MAZE_ROWS` in `app/config.h`.
+2. **Complete `laptop_vision/vision_tracker.py` (stub is already created!):**
    - OpenCV 4.11 is installed (`cv2.aruco`).
    - **Edge-case handling (graded in MS_03):**
      - Frame debouncing (e.g., 5 consistent frames before changing reported cell).
-     - Out-of-bounds rejection if marker falls outside the A3 grid.
+     - Out-of-bounds rejection if marker coordinates fall outside the warped grid.
      - Marker-lost timeout (> 0.5 s undetected $\rightarrow$ `visible = False` $\rightarrow$ `"car NOT VISIBLE"`).
      - Robust lighting handling (grayscale + tuned `DetectorParameters`).
-   - Keep an optional live debug window (warped grid + detected `(row, col)` overlay) for demo/video.
+   - Keep an optional live debug window / synthetic test-image mode for testing and demo recording.
 
-**Independent test:** Point webcam at a printed A3 grid + ArUco marker on cardboard, move across every cell, cover marker with hand (`visible = False`), uncover (recovery).
+**Independent test:** Run `vision_tracker.py` against webcam or synthetic/recorded test frames verifying every cell `(r, c)`, occlusion (`visible = False`), and recovery.
 
 ---
 
@@ -179,72 +179,81 @@ All structs and enums are **already defined in `app/sm_types.h`** with **zero Fr
    - Phase 3: Vision check (`SYNCED`, `DESYNC DETECTED` $\rightarrow$ snap `virtual_cell = camera_cell` + 1 s pause, `car NOT VISIBLE` $\rightarrow$ pause until visible).
    - Phase 4: Dual endgame (`limit_switch && camera_cell == END_CELL`) $\rightarrow$ `car_stop()` $\rightarrow$ RGB Blue $\rightarrow$ `electromagnet_release()` $\rightarrow$ `servo_set_angle(90)` for 2 s then `0` $\rightarrow$ 1 step back $\rightarrow$ `WIN`.
    - Reset: `car_stop()`, `electromagnet_hold()`, `servo_set_angle(0)`, reset `(row, col, heading)` to `START`, return to Keypad Lock.
-3. **Align 1-to-1** with our fixed C HAL drivers (`drivers/*`) and Members 4 & 5's `app/state_machine.c`.
-4. Simulate a full run in Simulink (wrong code $\rightarrow$ unlock $\rightarrow$ orb warning $\rightarrow$ move $\rightarrow$ desync $\rightarrow$ marker lost $\rightarrow$ win $\rightarrow$ reset) and capture for the demo video.
+3. **Align 1-to-1** with our fixed C HAL drivers (`drivers/*`) and Member 4's `app/state_machine.c`.
+4. Simulate a full run in Simulink (wrong code $\rightarrow$ unlock $\rightarrow$ orb warning $\rightarrow$ move $\rightarrow$ desync $\rightarrow$ marker lost $\rightarrow$ win $\rightarrow$ reset).
 
 ---
 
-### Members 4 & 5 — Embedded State Machine & Motion Calibration (`app/`)
-**Goal:** Implement the complete game brain in C and calibrate the physical car + maze station.
+### Member 4 — Embedded Game State Machine & Config (`app/state_machine.h/.c` + `app/config.h`)
+**Goal:** Implement the complete pure-C game brain (decoupled from FreeRTOS via `app/sm_types.h`).
 
-**Member 4 — Core State Machine (`app/state_machine.h` & `app/state_machine.c`):**
-1. Use the existing types in `app/sm_types.h` (`game_state_t`, `sys_event_t`, `motor_cmd_t`, `feedback_cmd_t`, `display_msg_t`, `tx_msg_t`).
-2. Implement `sm_init()` and `sm_handle_event(const sys_event_t *ev, sm_actions_t *out)`:
-   - Ignore `MOVE` while moving, locked, paused (desync/lost), or when `orb_active == false` (emit `ERR AUTH_FAILED`).
-   - On `EV_ORB_OFF` **mid-step**: immediately emit `MOTOR_CMD_STOP` + Red LED + 3 s buzzer.
-   - On `EV_LIMIT_HIT`: stop motors safely; enter `SM_REWARD_SEQUENCE` **only** when camera also confirms `END` cell.
-   - On verified win (`SM_REWARD_SEQUENCE`): stop motors $\rightarrow$ Blue LED $\rightarrow$ `electromagnet_release()` (Active-HIGH `GP21=LOW`) $\rightarrow$ servo `90°` for 2 s then `0°` $\rightarrow$ 1 step back $\rightarrow$ emit `WIN`.
-   - On `EV_RESET_PRESSED` / `EV_CMD_RESET` (from any state): stop motors, `electromagnet_hold()`, servo `0°`, reset `(row, col, heading)` to `START`, return to `SM_KEYPAD_LOCKED`.
-   - **Confirm with team tonight:** `LEFT`/`RIGHT` = *pivot $90^\circ$ in place* (recommended default) vs. *pivot $90^\circ$ + forward 1 cell*.
+**Tasks:**
+1. Maintain grid, timing, and priority constants in `app/config.h`.
+2. Design `sm_actions_t` in `app/state_machine.h` (pure-C struct holding optional `motor_cmd_t`, `feedback_cmd_t`, `display_msg_t`, up to 2–3 `tx_msg_t` lines, and timer start/stop flags for buzzer/desync/servo).
+3. Implement `sm_init()` and `sm_handle_event(const sys_event_t *ev, sm_actions_t *out)` in `app/state_machine.c`:
+   - **Phase 1 (`SM_KEYPAD_LOCKED`):** Validate `EV_CMD_KEY` against `CLUE_CODE_STR` (`"4915"`); emit `OK KEY` + initial `POS` + `STATE` on match, or `ERR CODE_INVALID` on mismatch.
+   - **Phase 2 (`SM_READY` / `SM_MOVING_STEP`):** Track `orb_active` orthogonally; ignore `EV_CMD_MOVE` while moving, locked, paused, or when `!orb_active` (emit `ERR AUTH_FAILED`). On `EV_ORB_OFF` **mid-step**, immediately emit `MOTOR_CMD_STOP` + Red LED + 3 s buzzer. Update car-relative `(row, col, heading)`. *(Confirm with team tonight: `LEFT`/`RIGHT` = pivot $90^\circ$ in place vs. pivot $90^\circ$ + forward 1 cell.)*
+   - **Phase 3 (`SM_WAIT_VISION` / `SM_DESYNC_PAUSE` / `SM_MARKER_LOST`):** On `EV_STEP_FINISHED`, emit `STEP_DONE`. Compare `EV_VISION_CELL` against virtual `(row, col)`: emit `STATUS SYNCED`, or on mismatch snap virtual `(row, col)` to camera cell + emit `POS` + `STATUS DESYNC` + start 1 s desync timer (`EV_TIMER_DESYNC_DONE` returns to `SM_READY`). On `EV_VISION_LOST`, emit `STATUS NOT_VISIBLE` and pause until `EV_VISION_CELL` arrives.
+   - **Phase 4 (`SM_REWARD_SEQUENCE` $\rightarrow$ `SM_WON`):** Enter reward **only** when both `limit_hit` AND camera cell `== (MAZE_END_ROW, MAZE_END_COL)`: stop motors $\rightarrow$ RGB Blue $\rightarrow$ `electromagnet_hold = false` (Active-HIGH `GP21=LOW`) $\rightarrow$ `servo = 90°` + 2 s timer $\rightarrow$ `servo = 0°` + `MOTOR_CMD_BACK_STEP` $\rightarrow$ emit `WIN`.
+   - **Reset (`EV_RESET_PRESSED` / `EV_CMD_RESET` from any state):** Stop motors, `electromagnet_hold = true`, `servo = 0°`, clear timers, reset `(row, col, heading)` to `START`, return to `SM_KEYPAD_LOCKED`.
 
-**Member 5 — Motion Calibration, Config & Hardware Station (`app/config.h` + Physical Car):**
-1. Measure the real car chassis (`L × W` + pivot diameter) and finalize `MAZE_ROWS`, `MAZE_COLS`, `MAZE_CELL_MM`, `START`, `END`, and walls in `app/config.h` (replacing the A3 `4×2` placeholders).
-2. Calibrate `DRIVE_SPEED_PWM`, left/right wheel trim (`car_drive(left, right)`), `STEP_FORWARD_MS`, `STEP_BACKWARD_MS`, and `PIVOT_90_DEG_MS` on the real surface.
-3. Finalize physical mounting: overhead webcam stand, A3/maze board walls, ArUco marker flat on car roof, limit switch at `END` cell, Active-HIGH relay + 12 V solenoid + servo reward box, neat wiring & battery check.
-
-**Independent test:** Member 4 can compile & unit-test `state_machine.c` directly on a PC (or via USB serial terminal) without camera or web UI.
+**Independent test:** Compile `state_machine.c` + `comms/protocol.c` with standard `gcc` on PC (zero hardware needed) and run a C unit-test feeding all Phase 1–4 + edge-case events.
 
 ---
 
-### Members 6 & 7 — FreeRTOS Scheduling & System Integration (`tasks/` + `app/main.c` + `CMakeLists.txt`)
-**Goal:** Bring up FreeRTOS on Pico 2 W and run all 6 concurrent tasks cleanly with RTOS primitives (Tutorial 7 + MS_03 PDF §1.d).
+### Members 5, 6 & 7 — FreeRTOS Scheduling, Tasks & System Integration (`tasks/`, `FreeRTOSConfig*.h`, `app/main.c`, `CMakeLists.txt`)
+**Goal:** Bring up single-core FreeRTOS on Pico 2 W and split the 6 tasks, RTOS primitives, and Rate Monotonic analysis cleanly across 3 members with **zero overlapping files** (Tutorial 7 + MS_03 PDF §1.d).
 
-**Member 6 — FreeRTOS Bring-Up, Config & Schedulability Proof:**
-1. Clone `FreeRTOS-Kernel` (with RP2350 ARM Cortex-M33 port) to `C:\VSARM\sdk\pico\FreeRTOS-Kernel`, uncomment `$env:FREERTOS_KERNEL_PATH` in `MS_03/build.ps1`, and verify `USE_FREERTOS=1` + `configNUMBER_OF_CORES=1` compiles cleanly.
-2. Configure `FreeRTOSConfig.h` / `FreeRTOSConfig_examples_common.h`:
-   - `configNUMBER_OF_CORES = 1` (Tutorial 7 single-core theory)
+#### Member 6 — RTOS Part 2: Kernel Bring-Up, Sync Objects & RM Proof (`FreeRTOSConfig*.h` + `tasks/rtos_objects.h/.c`)
+1. Clone `FreeRTOS-Kernel` (with RP2350 `RP2350_ARM_NTZ` port) to `C:\VSARM\sdk\pico\FreeRTOS-Kernel` and verify `USE_FREERTOS=1` compiles cleanly via `MS_03/build.ps1`.
+2. Finalize `FreeRTOSConfig.h` / `FreeRTOSConfig_examples_common.h`:
+   - `configNUMBER_OF_CORES = 1` (Tutorial 7 single-core RM model)
    - `configTICK_RATE_HZ = 1000`, `configUSE_PREEMPTION = 1`, `configUSE_MUTEXES = 1`, `configUSE_TIMERS = 1`
-   - `configCHECK_FOR_STACK_OVERFLOW = 2` + `vApplicationStackOverflowHook()`
-3. Measure actual task WCETs (`e_i`) and stack high-water marks (`uxTaskGetStackHighWaterMark()`), and document the **Rate Monotonic justification table** (priorities, periods, stack sizes, `U`, response-time check — required by MS_03 PDF p.3).
+   - `configCHECK_FOR_STACK_OVERFLOW = 2` + implement `vApplicationStackOverflowHook()`
+3. Implement `tasks/rtos_objects.h` & `tasks/rtos_objects.c` **(deliver header + `.c` on Day 1/early Day 2 so M5 & M7 include it):**
+   - Create & verify (`!= NULL`) queues (`xEventQueue`, `xMotorQueue`, `xFeedbackQueue`, `xTxQueue`), length-1 mailbox (`xDisplayMailbox` for `xQueueOverwrite`), mutexes (`xI2cMutex`, `xUsbTxMutex`), event group (`xSysEvents`: `BIT_MOTION_ABORT`, `BIT_ORB_ACTIVE`), and the 3 one-shot FreeRTOS software timers (`xBuzzerTimer` 3000 ms, `xDesyncTimer` 1000 ms, `xServoTimer` 2000 ms) whose callbacks push `EV_TIMER_*` into `xEventQueue`.
+   - Provide thread-safe debug print helper (`rtos_debug_printf()`) guarded by `xUsbTxMutex` emitting `# ...` lines.
+4. Measure task WCETs (`e_i`) via `time_us_64()` and stack high-water marks via `uxTaskGetStackHighWaterMark()`, and write the **Rate Monotonic schedulability & stack-size justification table** (MS_03 PDF p.3).
 
-**Member 7 — Implement the 6 FreeRTOS Tasks & Sync Primitives (`tasks/` + `app/main.c`):**
-Create modular task files in `MS_03_Team_49_Code/tasks/` using `app/sm_types.h`:
-1. `tasks/rtos_objects.h/.c` — create & verify (`!= NULL`) queues (`xEventQueue`, `xMotorQueue`, `xFeedbackQueue`, `xTxQueue`, `xDisplayMailbox`), mutexes (`xI2cMutex`, `xUsbTxMutex`), event group (`xSysEvents`: `BIT_MOTION_ABORT`, `BIT_ORB_ACTIVE`), and software timers (3 s buzzer, 1 s desync, 2 s servo).
-2. `tasks/sensor_task.c` (Prio `5`, `20 ms` `vTaskDelayUntil`, stack `384`) — calls `cap_touch_sample`, `limit_switch_sample`, `button_sample`, posts edges to `xEventQueue`.
-3. `tasks/motor_task.c` (Prio `6`, blocks on `xMotorQueue` + `10 ms` tick while moving, stack `512`) — executes calibrated steps via `motor_driver` (`car_drive`/`car_stop`) and checks `BIT_MOTION_ABORT` every 10 ms.
-4. `tasks/comm_task.c` (Prio `4`, `20 ms`, stack `1024`) — parses USB-serial via Member 1's `comms/protocol.c`, posts to `xEventQueue`, drains `xTxQueue` under `xUsbTxMutex`.
-5. `tasks/supervisor_task.c` (Prio `3`, blocks on `xEventQueue`, stack `768`) — calls Members 4 & 5's `sm_handle_event()` and dispatches output queues.
-6. `tasks/feedback_task.c` (Prio `2`, blocks on `xFeedbackQueue`, stack `384`) — sole owner of RGB LED, buzzer, Active-HIGH electromagnet relay, and servo.
-7. `tasks/display_task.c` (Prio `1`, `500 ms` `vTaskDelayUntil`, stack `512`) — sole owner of I2C LCD (`xI2cMutex`), reads `xDisplayMailbox` (`xQueueOverwrite`) and calls `lcd_update_line()` (~8 ms/row).
-8. Wire everything in `app/main.c` (check every `xTaskCreate() == pdPASS` $\rightarrow$ `vTaskStartScheduler()`), and list every new `.c` file in `CMakeLists.txt`.
+#### Member 5 — RTOS Part 1: Input/Output Worker Tasks (`tasks/sensor_task.*`, `tasks/feedback_task.*`, `tasks/display_task.*`)
+1. **`tasks/sensor_task.h/.c`** (`PRIO_SENSOR_TASK = 5`, `20 ms` `vTaskDelayUntil`, stack `384` words):
+   - Poll `cap_touch_sample(CAP_TOUCH_PIN)`, `limit_switch_sample(LIMIT_SWITCH_PIN)`, and `button_sample(RESET_BUTTON_PIN)` every 20 ms (40 ms 2-sample debounce already built into fixed drivers).
+   - Update `xSysEvents` (`BIT_ORB_ACTIVE`, and set `BIT_MOTION_ABORT` immediately on orb-lost, limit-hit, or reset-pressed) and post `EV_ORB_ON/OFF`, `EV_LIMIT_HIT/RELEASED`, `EV_RESET_PRESSED` to `xEventQueue`.
+2. **`tasks/feedback_task.h/.c`** (`PRIO_FEEDBACK_TASK = 2`, blocks on `xFeedbackQueue`, stack `384` words):
+   - Sole owner of `rgb_led_driver`, `buzzer_driver`, `electromagnet_driver` (Active-HIGH `GP21`), and `servo_driver`.
+   - Applies `feedback_cmd_t` fields cleanly with zero `sleep_ms()` calls (timed 3 s buzzer and 2 s servo return are driven by M6's software timers).
+3. **`tasks/display_task.h/.c`** (`PRIO_DISPLAY_TASK = 1`, `500 ms` `vTaskDelayUntil`, stack `512` words):
+   - Sole owner of I2C LCD; takes `xI2cMutex`, peeks/reads latest `display_msg_t` from `xDisplayMailbox`, and calls `lcd_update_line(0, ...)` / `lcd_update_line(1, ...)` (dirty-row cache makes unchanged rows 0 ms).
 
-**Tutorial 7 Appendix A9 Rules:** Every task blocks regularly; no unprotected shared globals; no `sleep_ms()` in tasks; fixed mutex lock order; `...FromISR` only inside ISRs.
+#### Member 7 — RTOS Part 3: Control/Comms Tasks & System Wiring (`tasks/motor_task.*`, `tasks/comm_task.*`, `tasks/supervisor_task.*`, `app/main.c`, `CMakeLists.txt`)
+1. **`tasks/motor_task.h/.c`** (`PRIO_MOTOR_TASK = 6`, blocks on `xMotorQueue`, `10 ms` tick while active, stack `512` words):
+   - Sole owner of `motor_driver` (`car_drive`, `car_stop`).
+   - Executes `MOTOR_CMD_FWD_STEP`, `BACK_STEP`, `PIVOT_LEFT`, `PIVOT_RIGHT` for `duration_ms` in 10 ms slices using `vTaskDelay(pdMS_TO_TICKS(10))`, checking `xEventGroupGetBits(xSysEvents) & BIT_MOTION_ABORT` every 10 ms to stop within $\le 10\text{ ms}$ and post `EV_STEP_FINISHED` or `EV_STEP_ABORTED`.
+2. **`tasks/comm_task.h/.c`** (`PRIO_COMM_TASK = 4`, `20 ms` `vTaskDelayUntil`, stack `1024` words):
+   - Non-blocking USB CDC RX reader (`getchar_timeout_us(0)`) assembling `\n`-terminated lines $\rightarrow$ calls Member 1's `protocol_parse_line()` $\rightarrow$ posts valid `sys_event_t` to `xEventQueue` (or queues `ERR BAD_CMD\n` on invalid input).
+   - Drains `xTxQueue` and prints outgoing protocol lines under `xUsbTxMutex`.
+3. **`tasks/supervisor_task.h/.c`** (`PRIO_SUPERVISOR_TASK = 3`, blocks on `xEventQueue`, stack `768` words):
+   - Calls Member 4's `sm_init()` on startup and `sm_handle_event(&ev, &actions)` on every event; dispatches resulting commands to `xMotorQueue`, `xFeedbackQueue`, `xDisplayMailbox` (`xQueueOverwrite`), `xTxQueue`, and starts/stops M6's timers.
+4. **`app/main.c` & `CMakeLists.txt`:**
+   - Initialize HAL drivers + `rtos_objects_init()`, create all 6 tasks checking `xTaskCreate() == pdPASS`, initialize `cyw43_arch_init()` inside a task after scheduler start, call `vTaskStartScheduler()`, and register all new `.c` files in `CMakeLists.txt`.
+
+**Tutorial 7 Appendix A9 Rules (M5, M6 & M7):** Every task blocks regularly; no unprotected shared globals; no `sleep_ms()` in tasks; fixed mutex lock order; `...FromISR` only inside ISRs.
 
 ---
 
-## 5. 4-Day Sprint Schedule (Target Finish: Nov 28, 2026)
+## 5. 4-Day Software Sprint Schedule (Target Finish: Nov 28, 2026)
 
-| Day | Focus | Member Tasks | End-of-Day Checkpoint |
+| Day | Focus | Software Member Tasks | End-of-Day Checkpoint |
 | :--- | :--- | :--- | :--- |
-| **Day 1 — Wed, Nov 25 (Tonight)** | **Setup & Kickoff** | • **All:** Pull `MS_03/` (base + fixed drivers + 3 contract files already ready!), confirm `LEFT`/`RIGHT` rule<br>• **M6/7:** Clone `FreeRTOS-Kernel` & compile 2-task blinky on `pico2_w`<br>• **M1:** Write `comms/protocol.c` + Flask skeleton (`--mock` mode)<br>• **M2:** Print ArUco markers (`DICT_4X4_50`) + A3 grid test sheet<br>• **M4/5:** Lock A3 grid dimensions in `app/config.h` + start `state_machine.h/.c`<br>• **M3:** Open `MS_02_Team_49_Diagram.slx` and map out all MS_03 Stateflow actions | FreeRTOS builds on Pico 2 W; all branches active; contracts frozen |
-| **Day 2 — Thu, Nov 26** | **Core Subsystems Built Independently** | • **M6/7:** Implement `rtos_objects` + all 6 FreeRTOS tasks + `app/main.c`<br>• **M4/5:** Finish `state_machine.c` (all 4 phases + edge cases) + calibrate `STEP_FORWARD_MS` & `PIVOT_90_DEG_MS` on the real car<br>• **M1:** Finish Flask UI (keypad, maze grid, arrows, exact messages) + `serial_bridge.py` (`pyserial`)<br>• **M2:** Finish `calibrate.py` (homography) + `vision_tracker.py` (debounced `(row, col)` + lost-marker detection)<br>• **M3:** Complete all Stateflow actions matching C drivers & state machine | Every subsystem passes its standalone test (Pico via serial, Flask via `--mock`, OpenCV on A3, Stateflow simulates) |
-| **Day 3 — Fri, Nov 27** | **Full Hardware + Software Integration** | • **M1 + M4/5 + M6/7:** Connect Flask $\leftrightarrow$ Pico (`COM5`) and pilot the real car on the maze under FreeRTOS<br>• **M2 + M1:** Plug `vision_tracker.py` into Flask; verify `SYNCED`, `DESYNC DETECTED` (1 s pause + snap), and `car NOT VISIBLE`<br>• **M4/5:** Tune dual-confirmed win (limit switch + camera) $\rightarrow$ LED Blue + electromagnet OFF + servo $90^\circ$/2 s + step back + Reset<br>• **M3:** Sync any final tweaks into `MS_03_Team_49_Diagram.slx` | Full Phase 1 $\rightarrow$ Phase 4 playthrough works end-to-end |
-| **Day 4 — Sat, Nov 28 (Target Finish)** | **Verification, Proof & Video** | • **M6/7:** Measure task WCETs & stack watermarks; finalize RM schedulability table<br>• **M5 + Team:** Neat station wiring/mounting; run 3 consecutive full demos cleanly<br>• **All:** Record narrated **`MS_03_Team_49_Video.mp4`**, finalize **`MS_03_Prompts.txt`**, clean build check, push final `MS_03/` | **Project 100% complete & pushed on Nov 28!** |
+| **Day 1 — Wed, Nov 25 (Tonight)** | **RTOS Kernel, Headers & Skeletons** | • **All:** Pull `MS_03/`, confirm `LEFT`/`RIGHT` turn rule<br>• **M6:** Clone `FreeRTOS-Kernel`, verify `USE_FREERTOS=1` build, push `tasks/rtos_objects.h/.c` so M5 & M7 can include it<br>• **M4:** Write `app/state_machine.h` (`sm_actions_t`) so M7 knows the exact call signature<br>• **M1:** Implement `comms/protocol.c` + Flask `--mock` skeleton<br>• **M2:** Start `calibrate.py` homography + marker generator<br>• **M3:** Copy `MS_02_Team_49_Diagram.slx` $\rightarrow$ `MS_03/MS_03_Team_49_Diagram.slx` and map states | `FreeRTOS-Kernel` compiles; `rtos_objects.h` & `state_machine.h` pushed; contracts frozen |
+| **Day 2 — Thu, Nov 26** | **Parallel Implementation** | • **M5:** Implement `sensor_task.c`, `feedback_task.c`, `display_task.c`<br>• **M6:** Implement timer callbacks, stack-overflow hook & WCET/watermark instrumentation<br>• **M7:** Implement `motor_task.c`, `comm_task.c`, `supervisor_task.c`, `app/main.c` & `CMakeLists.txt`<br>• **M4:** Finish `app/state_machine.c` (all 4 phases + edge cases) & pass PC unit test<br>• **M1:** Finish Flask UI (exact required strings, keypad, grid, SSE) + `serial_bridge.py`<br>• **M2:** Finish `vision_tracker.py` (debouncing, bounds check, lost-marker timeout)<br>• **M3:** Fill all Stateflow functions & actions matching C code | Each module compiles & passes standalone testing (`build.ps1`, PC unit test, Flask `--mock`, OpenCV test, Simulink) |
+| **Day 3 — Fri, Nov 27** | **Full Software Integration** | • **M4 + M5 + M6 + M7:** Merge Pico firmware branches (`build.ps1` clean with `-Wall -Wextra -Wshadow`) and test full protocol flow over USB-Serial (`monitor.ps1`)<br>• **M1 + M2:** Connect `vision_tracker.py` into Flask `app.py` and verify `STEP_DONE` $\rightarrow$ `CELL r c` / `LOST` handshake<br>• **M1 + M4–M7:** Connect Flask `serial_bridge.py` $\leftrightarrow$ Pico firmware (`COM5`) and test Phase 1 $\rightarrow$ Phase 4 + desync + lost-marker + reset<br>• **M3:** Sync any final state/transition refinements into `MS_03_Team_49_Diagram.slx` | End-to-end software pipeline (Browser $\leftrightarrow$ Flask/OpenCV $\leftrightarrow$ FreeRTOS Pico) verified |
+| **Day 4 — Sat, Nov 28 (Target Finish)** | **RTOS Proof, Polish & Deliverables** | • **M6 (+ M5/M7):** Capture runtime WCETs & `uxTaskGetStackHighWaterMark()`, finalize Rate Monotonic justification table<br>• **M3:** Final Simulink validation run of `MS_03_Team_49_Diagram.slx`<br>• **All:** Finalize **`MS_03_Prompts.txt`**, record **`MS_03_Team_49_Video.mp4`**, verify zero-warning clean build, push final `MS_03/` | **All MS_03 software & deliverables complete by Nov 28!** |
 
 ---
 
 ## 6. Final Submission Checklist (`MS_03/` on GitHub)
-- [ ] `MS_03/MS_03_Team_49_Video.mp4` — narrated video of the **complete** working system (sensors, actuators, web UI, ArUco vision, desync, win reward, reset)
+- [ ] `MS_03/MS_03_Team_49_Video.mp4` — narrated video of the complete system
 - [ ] `MS_03/MS_03_Team_49_Code/` — all C/C++ code, `CMakeLists.txt`, `FreeRTOSConfig*.h`, `laptop_web/`, `laptop_vision/`
 - [ ] `MS_03/MS_03_Team_49_Diagram.slx` — completed & validated MATLAB Stateflow model
 - [ ] `MS_03/MS_03_Prompts.txt` — concise list of prompts used (NO full chat histories)

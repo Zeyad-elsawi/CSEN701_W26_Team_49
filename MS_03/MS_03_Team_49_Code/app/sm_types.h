@@ -7,15 +7,15 @@
 
 /*
  * ============================================================================
- * CONTRACT C — SHARED PICO INTERNAL TYPES (Members 4/5 <-> Members 6/7 <-> M1)
+ * CONTRACT C — SHARED PICO INTERNAL TYPES (Member 4 <-> Members 5/6/7 <-> M1)
  * ============================================================================
  * Pure C types with NO FreeRTOS headers so app/state_machine.c can be built
  * and unit-tested standalone or wired directly into FreeRTOS queues/mailboxes.
  *
  * Owners:
- *   - Members 4 & 5: consume sys_event_t in app/state_machine.c, emit actions
- *   - Members 6 & 7: pass these structs through FreeRTOS queues in tasks/
- *   - Member 1:      populates sys_event_t from USB-serial in comms/protocol.c
+ *   - Member 4:        consumes sys_event_t in app/state_machine.c, emits actions
+ *   - Members 5, 6, 7: pass these structs through FreeRTOS queues in tasks/
+ *   - Member 1:        populates sys_event_t from USB-serial in comms/protocol.c
  * ============================================================================
  */
 

@@ -13,7 +13,7 @@
  * Transport: USB CDC stdio (COM5 @ 115200 baud, 8N1), '\n'-terminated lines.
  *
  * Owner: Member 1 implements comms/protocol.c (and Python mirror in laptop_web/).
- * Consumer: Members 6 & 7 call these from tasks/comm_task.c.
+ * Consumer: Member 7 calls these from tasks/comm_task.c (RTOS team: M5/M6/M7).
  *
  * Laptop -> Pico lines:
  *   KEY <4digits>         -> EV_CMD_KEY      (e.g., "KEY 4915\n")
