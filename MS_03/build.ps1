@@ -1,11 +1,33 @@
+param(
+    [switch]$Clean
+)
+
 $env:PICO_SDK_PATH = "C:/VSARM/sdk/pico/pico-sdk"
-# Uncomment once FreeRTOS-Kernel is cloned next to pico-sdk:
+# Uncomment if FreeRTOS-Kernel is cloned somewhere other than C:/VSARM/sdk/pico/FreeRTOS-Kernel:
 # $env:FREERTOS_KERNEL_PATH = "C:/VSARM/sdk/pico/FreeRTOS-Kernel"
 
-$srcDir   = "c:/Users/Zeyad Elsawi/Desktop/Embedded/MS_03/MS_03_Team_49_Code"
-$buildDir = "c:/Users/Zeyad Elsawi/Desktop/Embedded/MS_03/build"
+$srcDir   = "$PSScriptRoot/MS_03_Team_49_Code"
+$buildDir = "$PSScriptRoot/build"
 
-if (-not (Test-Path "$buildDir/build.ninja")) {
+if ($Clean -and (Test-Path $buildDir)) {
+    Write-Host "Cleaning $buildDir..." -ForegroundColor Yellow
+    Remove-Item $buildDir -Recurse -Force
+}
+
+$needConfigure = -not (Test-Path "$buildDir/build.ninja")
+
+# Auto-reconfigure if FreeRTOS-Kernel was added after the initial non-RTOS configure
+if (-not $needConfigure) {
+    $hasFreeRtosNow = [bool]$env:FREERTOS_KERNEL_PATH -or (Test-Path "$env:PICO_SDK_PATH/../FreeRTOS-Kernel")
+    $cacheText = Get-Content "$buildDir/CMakeCache.txt" -Raw -ErrorAction SilentlyContinue
+    $hadFreeRtosCached = $cacheText -match "FREERTOS_KERNEL_PATH:PATH="
+    if ($hasFreeRtosNow -and (-not $hadFreeRtosCached)) {
+        Write-Host "Detected newly added FreeRTOS-Kernel; re-configuring CMake..." -ForegroundColor Cyan
+        $needConfigure = $true
+    }
+}
+
+if ($needConfigure) {
     Write-Host "Configuring MS_03_Team_49 with CMake..." -ForegroundColor Cyan
     cmake -B $buildDir -S $srcDir -GNinja
     if ($LASTEXITCODE -ne 0) {
@@ -21,4 +43,5 @@ if ($LASTEXITCODE -eq 0) {
     Write-Host "Binary ready at: $buildDir/ms_03_team_49.uf2" -ForegroundColor Yellow
 } else {
     Write-Host "Build FAILED!" -ForegroundColor Red
+    exit 1
 }

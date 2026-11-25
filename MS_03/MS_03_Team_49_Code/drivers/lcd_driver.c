@@ -110,6 +110,7 @@ bool lcd_init(void)
     lcd_send_nibble(0x30, LCD_COMMAND);
     busy_wait_us(150);
     lcd_send_nibble(0x30, LCD_COMMAND);
+    busy_wait_us(150);
     lcd_send_nibble(0x20, LCD_COMMAND); /* Switch to 4-bit interface */
 
     lcd_send_byte(0x28, LCD_COMMAND);   /* 2 lines, 5x8 font */

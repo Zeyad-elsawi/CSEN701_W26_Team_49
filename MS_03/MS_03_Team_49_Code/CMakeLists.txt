@@ -23,7 +23,7 @@ else()
 endif()
 
 # Explicitly list every .c file (Tutorial 4 Slide 22 requirement)
-add_executable(ms_03_team_49
+set(MS03_PROJECT_SOURCES
     app/main.c
     drivers/button_driver.c
     drivers/buzzer_driver.c
@@ -35,6 +35,15 @@ add_executable(ms_03_team_49
     drivers/rgb_led_driver.c
     drivers/servo_driver.c
     # TODO (MS_03): Add tasks/*.c, comms/*.c, and app/state_machine.c as they are implemented
+)
+
+add_executable(ms_03_team_49
+    ${MS03_PROJECT_SOURCES}
+)
+
+# Enforce clean compiler warnings on Team 49's own source files without touching SDK internals
+set_source_files_properties(${MS03_PROJECT_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "-Wall;-Wextra;-Wshadow"
 )
 
 target_include_directories(ms_03_team_49 PRIVATE

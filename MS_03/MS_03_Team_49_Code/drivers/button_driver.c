@@ -13,6 +13,7 @@ void button_init(uint pin)
     gpio_init(pin);
     gpio_set_dir(pin, GPIO_IN);
     gpio_pull_up(pin);
+    busy_wait_us(10); /* Allow internal ~60k pull-up RC to settle before initial read */
 
     stable_state   = button_is_pressed(pin);
     debounce_count = 0u;

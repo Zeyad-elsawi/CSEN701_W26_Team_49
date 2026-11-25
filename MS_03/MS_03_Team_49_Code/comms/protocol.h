@@ -35,6 +35,7 @@
  *   STATE <name>\n
  *   PONG\n
  *   ERR <reason>\n
+ *   # <debug text>\n      (ignored by serial_bridge.py protocol parser; printed to console)
  * ============================================================================
  */
 

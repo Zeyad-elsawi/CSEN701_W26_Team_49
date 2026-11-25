@@ -87,6 +87,7 @@ These 3 files are the glue that lets all 7 members build and test **independentl
 | `WIN\n` | `protocol_fmt_win()` | Verified win $\rightarrow$ UI shows `"You have successfully completed the maze!"` |
 | `STATE <name>\n` | `protocol_fmt_state()` | Current state badge for UI/debugging |
 | `PONG\n` / `ERR <reason>\n` | `protocol_fmt_pong()` / `protocol_fmt_err()` | Heartbeat reply / malformed-input error handling |
+| `# <debug text>\n` | `printf("# ...")` under `xUsbTxMutex` | Debug log line — `serial_bridge.py` prints to terminal & ignores in protocol |
 
 ### 3.2 Contract B — AI Vision $\leftrightarrow$ Web Server (`laptop_vision/vision_tracker.py`, Member 2 $\leftrightarrow$ Member 1)
 Member 2 implements `VisionTracker` in `laptop_vision/vision_tracker.py` (stub already created) so Member 1 simply imports it:

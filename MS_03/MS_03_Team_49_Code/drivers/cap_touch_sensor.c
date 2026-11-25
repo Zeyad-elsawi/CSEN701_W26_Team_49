@@ -16,6 +16,7 @@ void cap_touch_init(uint pin)
     gpio_init(pin);
     gpio_set_dir(pin, GPIO_IN);
     gpio_pull_down(pin);
+    busy_wait_us(10); /* Allow internal pull-down RC to settle before initial read */
 
     stable_state   = cap_touch_is_active(pin);
     debounce_count = 0u;

@@ -28,6 +28,8 @@
  *   2. Spawn tasks from tasks/:
  *        - motor_task, sensor_task, comm_task, supervisor_task,
  *          feedback_task, display_task
+ *      NOTE: When FreeRTOS is enabled, move cyw43_arch_init() inside a task
+ *      after vTaskStartScheduler() starts (per pico-examples/hello_freertos).
  *   3. Call vTaskStartScheduler().
  * ============================================================================
  */
@@ -53,7 +55,7 @@ int main(void)
 
     lcd_print_line(0, "Team 49 - MS_03");
     lcd_print_line(1, "Base Ready");
-    printf("[MS_03] Base scaffold initialized. FreeRTOS tasks not yet implemented.\n");
+    printf("# [MS_03] Base scaffold initialized. FreeRTOS tasks not yet implemented.\n");
 
     while (true) {
         sleep_ms(1000);
