@@ -1,0 +1,21 @@
+# ninja log v7
+7	248	8173998366465527	picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-mkdir	8faa79623f210379
+7	248	8173998366465527	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-mkdir	8faa79623f210379
+250	13963	8173998503755912	picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-download	3c20d73419f0095d
+250	13963	8173998503755912	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-download	3c20d73419f0095d
+13964	14303	8173998503895019	picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-update	113e47f36edddb3a
+13964	14303	8173998503895019	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-update	113e47f36edddb3a
+14303	14429	8173998508441725	picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-patch	910bd931a5903d3c
+14303	14429	8173998508441725	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-patch	910bd931a5903d3c
+14429	14542	8173998509575231	picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-configure	dee7002058ee807d
+14429	14542	8173998509575231	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-configure	dee7002058ee807d
+14543	14680	8173998510838406	picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-build	4abf158831aca40b
+14543	14680	8173998510838406	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-build	4abf158831aca40b
+14680	14789	8173998512037439	picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-install	333c8d4653443374
+14680	14789	8173998512037439	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-install	333c8d4653443374
+14790	14915	8173998513271878	picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-test	1eee1a03c79e68e8
+14790	14915	8173998513271878	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-test	1eee1a03c79e68e8
+14915	15072	8173998514862629	CMakeFiles/picotool-populate-complete	b15f14eea7a5e055
+14915	15072	8173998514862629	picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-done	b15f14eea7a5e055
+14915	15072	8173998514862629	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/CMakeFiles/picotool-populate-complete	b15f14eea7a5e055
+14915	15072	8173998514862629	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/_deps/picotool-subbuild/picotool-populate-prefix/src/picotool-populate-stamp/picotool-populate-done	b15f14eea7a5e055
