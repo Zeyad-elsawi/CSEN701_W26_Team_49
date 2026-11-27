@@ -13,7 +13,7 @@ function build_ms03_diagram(runValidation)
 %     - constants mirror app/config.h and app/sm_types.h;
 %     - the logic is scheduled like the FreeRTOS design: one region per task,
 %       region execution order = task priority, Stateflow messages = queues,
-%       after(...) = software timers, every()/after(tick) = task periods.
+%       after(...) = software timers, every(n, tick) / a tick counter = task periods.
 %
 %   The model contains its own test scenario (model InitFcn), so pressing Run
 %   in Simulink plays a full game: wrong code, unlock, orb warning, moves,
@@ -39,11 +39,27 @@ outDir  = fileparts(here);                 % MS_03/
 mdl     = 'MS_03_Team_49_Diagram';
 outFile = fullfile(outDir, [mdl '.slx']);
 
+% Build and validate in a local temp folder, then publish the finished file.
+% (MATLAB Drive is cloud-synced: re-opening a file right after saving it there
+% can fail with "Could not open source package" while the sync is in progress.)
+workDir = fullfile(tempdir, 'ms03_build');
+if ~isfolder(workDir)
+    mkdir(workDir);
+end
+workFile = fullfile(workDir, [mdl '.slx']);
+
+% Keep Simulink's generated cache in the temp folder too, otherwise it tries
+% to write an .slxc next to the scripts on MATLAB Drive and warns.
+try
+    Simulink.fileGenControl('set', 'CacheFolder', workDir, 'CodeGenFolder', workDir);
+catch
+end
+
 if bdIsLoaded(mdl)
     close_system(mdl, 0);
 end
-if exist(outFile, 'file') == 2
-    delete(outFile);
+if isfile(workFile)
+    delete(workFile);
 end
 
 fprintf('Building %s ...\n', outFile);
@@ -58,7 +74,8 @@ ch.ActionLanguage = 'C';
 ch.ChartUpdate    = 'DISCRETE';
 ch.SampleTime     = '0.01';        % 10 ms = motor_task tick (FreeRTOS 1 kHz tick)
 ch.Decomposition  = 'PARALLEL_AND';
-trySet(ch, 'UserSpecifiedStateTransitionExecutionOrder', true);
+% (Per-transition ExecutionOrder values set below are honored directly by
+% this Stateflow release; no separate chart-level toggle is needed/exists.)
 
 addChartData(ch, LEFT_RIGHT_MOVES_FORWARD);
 addMessages(ch);
@@ -89,14 +106,80 @@ try
 catch err
     compiled = false;
     fprintf(2, '\nDiagram update FAILED. Send this report back:\n%s\n', getReport(err, 'extended'));
+    printCauses(err, 1);
+    % Stateflow reports the offending object only in its own parse log.
+    try
+        bad = ch.find('-isa', 'Stateflow.State', '-or', '-isa', 'Stateflow.Transition');
+        for k = 1:numel(bad)
+            msg = '';
+            try
+                msg = bad(k).Debug.Parse.Message;   % empty when the object parsed cleanly
+            catch
+            end
+            if ~isempty(msg)
+                fprintf(2, '  parse error on %s "%s": %s\n', class(bad(k)), ...
+                    strtrim(strtok(bad(k).LabelString, newline)), msg);
+            end
+        end
+    catch
+    end
 end
 
-save_system(mdl, outFile);
+save_system(mdl, workFile);
 close_system(mdl, 0);
-fprintf('Saved %s\n', outFile);
+fprintf('Saved local build %s\n', workFile);
 
 if runValidation && compiled
-    validate_ms03_diagram();
+    try
+        validate_ms03_diagram(workFile);
+    catch err
+        fprintf(2, '\nValidation could not complete. Send this report back:\n%s\n', getReport(err, 'extended'));
+    end
+end
+
+if compiled
+    publishModel(workFile, outFile);
+end
+end
+
+function printCauses(err, depth)
+for k = 1:numel(err.cause)
+    fprintf(2, '%scause %d: %s\n', repmat('  ', 1, depth), k, err.cause{k}.message);
+    printCauses(err.cause{k}, depth + 1);
+end
+end
+
+function publishModel(src, dst)
+% Copy the finished model into the MS_03 folder and check the copy is a valid
+% package (an .slx is a zip archive). Retries while a cloud drive syncs.
+copyfile(src, dst, 'f');
+ok = false;
+nBytes = 0;
+for attempt = 1:5
+    d = dir(dst);
+    if ~isempty(d)
+        nBytes = d(1).bytes;
+    end
+    if nBytes > 0
+        probe = tempname;
+        mkdir(probe);
+        try
+            ok = ~isempty(unzip(dst, probe));
+        catch
+            ok = false;
+        end
+        rmdir(probe, 's');
+    end
+    if ok
+        break;
+    end
+    pause(2);
+end
+if ok
+    fprintf('Published %s (%d bytes) - package check OK.\n', dst, nBytes);
+else
+    fprintf(2, ['Published %s but the package check failed (%d bytes).\n' ...
+        'A good copy is at %s - download that one instead.\n'], dst, nBytes, src);
 end
 end
 
@@ -135,6 +218,7 @@ outputs = {
     'pos_col'
     'pos_heading'  % 0 N, 1 E, 2 S, 3 W (car_heading_t)
     'lcd_msg'      % Display:  message currently shown on the 16x2 LCD
+    'lcd_ticks'    % Display:  ticks since the last refresh (exposed for debugging)
     };
 for k = 1:numel(outputs)
     addData(ch, outputs{k}, 'Output', 'double', '0');
@@ -176,6 +260,7 @@ consts = {
     'SERVO_REWARD_MS',          2000
     'MOTION_TIMEOUT_MS',        2500    % watchdog: motor never answered
     'VISION_TIMEOUT_MS',        1500    % watchdog: laptop never answered
+    'DISPLAY_PERIOD_TICKS',     50      % display_task: 50 x 10 ms = 500 ms
     'LEFT_RIGHT_MOVES_FORWARD', leftRightMovesForward
     % app/sm_types.h  game_state_t
     'SM_KEYPAD_LOCKED',         0
@@ -435,12 +520,17 @@ end
 % Region 6: Display  ->  display_task (prio 1, 500 ms)
 % ===========================================================================
 function buildDisplay(ch)
-dp = addState(ch, 'Display', [1920 20 320 200]);
+dp = addState(ch, 'Display', [1920 20 320 300]);
 trySet(dp, 'ExecutionOrder', 6);
-d0 = addState(dp, sprintf('d0_Refresh\nen: lcd_show(ui_msg);'), [1960 100 220 65]);
-addDefault(dp, d0);
-% 50 ticks x 10 ms = 500 ms period (vTaskDelayUntil in display_task).
-addTrans(dp, d0, d0, 'after(50, tick)', 1, 4, 8);
+% Two states + a guarded transition only - the same constructs the other
+% regions already use. d_Wait counts chart ticks, d_Show refreshes the LCD
+% for one tick, so the period is DISPLAY_PERIOD_TICKS x 10 ms = 500 ms
+% (vTaskDelayUntil in display_task).
+dw = addState(dp, sprintf('d_Wait\ndu: lcd_ticks = lcd_ticks + 1;'), [1950 80 250 70]);
+ds = addState(dp, sprintf('d_Show\nen: lcd_ticks = 0;\n lcd_show(ui_msg);'), [1950 210 250 80]);
+addDefault(dp, dw);
+addTrans(dp, dw, ds, '[lcd_ticks >= DISPLAY_PERIOD_TICKS]', 1, 6, 0);
+addTrans(dp, ds, dw, '', 1, 9, 3);
 end
 
 % ===========================================================================
@@ -449,7 +539,7 @@ end
 function addFunctions(ch)
 xA = 1920; wA = 300;    % column A: HAL mirrors (drivers/*.h names)
 xB = 2250; wB = 340;    % column B: state-machine logic (app/state_machine.c)
-y0 = 290; dy = 55; h = 45;
+y0 = 390; dy = 55; h = 45;
 
 % ---- Column A: same names as MS_03_Team_49_Code/drivers -----------------
 addFcn(ch, 'car_drive(left_spd, right_spd)', [xA y0+0*dy wA h], {
@@ -689,12 +779,12 @@ end
 % Note boxes
 % ===========================================================================
 function addNotes(ch)
-addNote(ch, [1920 245 300 35], 'HAL functions (same names as MS_03_Team_49_Code/drivers)');
-addNote(ch, [2250 245 340 35], 'State-machine functions (mirror app/state_machine.c)');
+addNote(ch, [1920 345 300 35], 'HAL functions (same names as MS_03_Team_49_Code/drivers)');
+addNote(ch, [2250 345 340 35], 'State-machine functions (mirror app/state_machine.c)');
 
 txt = joinLines({
     'LOGIC GRID CAR (MS_03) - the MS_02 chart, completed. Same Moore style as MS_02: output inside the state, input guard on the arrow, arrow from nowhere = initial state, ! = NOT.'
-    'RTOS SCHEDULING: chart step 10 ms = motor_task tick. Region execution order = FreeRTOS priority (highest first): 1 CarDrive = motor_task (prio 6) | 2 OrbAuth = sensor_task (prio 5, every(2,tick) = 20 ms) | 3 Vision = comm_task (prio 4) | 4 GameFlow = supervisor_task (prio 3) | 5 Reward = feedback_task (prio 2) | 6 Display = display_task (prio 1, after(50,tick) = 500 ms).'
+    'RTOS SCHEDULING: chart step 10 ms = motor_task tick. Region execution order = FreeRTOS priority (highest first): 1 CarDrive = motor_task (prio 6) | 2 OrbAuth = sensor_task (prio 5, every(2,tick) = 20 ms) | 3 Vision = comm_task (prio 4) | 4 GameFlow = supervisor_task (prio 3) | 5 Reward = feedback_task (prio 2) | 6 Display = display_task (prio 1, counter of 50 ticks = 500 ms).'
     'Messages = FreeRTOS queues (length 10): STEP = xMotorQueue | MOTOR_EVT, VISION_EVT = xEventQueue (data = sys_event_type_t / vision_status_t) | CHECK = STEP_DONE line to the laptop | WIN_CAR, WIN_ORB, WIN_REWARD, SERVO_DONE = feedback queue / servo timer. after(..., msec) = FreeRTOS software timers (3 s buzzer, 1 s desync, 2 s servo, watchdogs). Every output has exactly one owner region (no shared globals).'
     'U: cmd_key = KEY code (0 = none) | cmd_move = MOVE 1 U, 2 D, 3 L, 4 R | h hand on orb | l limit switch | r reset | v ArUco visible | cam_row, cam_col = CELL r c from the laptop.'
     'Y: ui = game_state_t (0 KEYPAD .. 7 WON) | ui_msg: 1 OK KEY, 2 CODE INVALID: ACCESS DENIED., 3 AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE., 4 SYNCED, 5 DESYNC DETECTED, 6 car NOT VISIBLE, 7 You have successfully completed the maze!, 8 ERR OUT_OF_BOUNDS, 9 ERR BAD_CMD, 10 ERR TIMEOUT | sync 1 SYNCED, 2 DESYNC, 3 NOT VISIBLE | rgb 1 red, 2 green, 3 blue | buzzer | motor_cmd + motor_l/motor_r (car_drive) | magnet | servo (deg) | pos_row, pos_col, pos_heading (0 N, 1 E, 2 S, 3 W) | lcd_msg.'
@@ -709,7 +799,8 @@ end
 function buildHarness(mdl)
 inputs   = {'cmd_key', 'cmd_move', 'h', 'l', 'r', 'v', 'cam_row', 'cam_col'};
 outputs  = {'ui', 'ui_msg', 'sync', 'rgb', 'buzzer', 'motor_cmd', 'motor_l', ...
-            'motor_r', 'magnet', 'servo', 'pos_row', 'pos_col', 'pos_heading', 'lcd_msg'};
+            'motor_r', 'magnet', 'servo', 'pos_row', 'pos_col', 'pos_heading', ...
+            'lcd_msg', 'lcd_ticks'};
 
 for k = 1:numel(inputs)
     blk = ['in_' inputs{k}];
@@ -723,6 +814,9 @@ end
 for k = 1:numel(outputs)
     y = 35 + (k-1)*40;
     add_block('simulink/Sinks/Out1', [mdl '/' outputs{k}], 'Position', [720 y 750 y+14]);
+    % Explicit port number (not just block-creation order) so the Dataset's
+    % element order is deterministic across MATLAB releases.
+    set_param([mdl '/' outputs{k}], 'Port', num2str(k));
     add_line(mdl, sprintf('LogicGridCar/%d', k), [outputs{k} '/1'], 'autorouting', 'on');
 end
 

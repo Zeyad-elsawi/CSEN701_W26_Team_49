@@ -1,24 +1,28 @@
-function allPassed = validate_ms03_diagram()
+function allPassed = validate_ms03_diagram(slx)
 %VALIDATE_MS03_DIAGRAM  Simulate MS_03_Team_49_Diagram.slx and check its behaviour.
 %
-%   validate_ms03_diagram   loads ../MS_03_Team_49_Diagram.slx, checks that every
-%                           chart function has a body, runs the built-in test
-%                           scenario and compares the outputs with what the
-%                           MS_03 spec requires at ~90 points in time.
+%   validate_ms03_diagram        loads ../MS_03_Team_49_Diagram.slx
+%   validate_ms03_diagram(file)  loads the given .slx (build_ms03_diagram passes
+%                                its local temp copy)
 %
-%   Prints a PASS/FAIL table plus a timeline of state and message changes.
-%   Paste the whole output back if anything fails.
+%   Checks that every chart function has a body, runs the built-in test
+%   scenario and compares the outputs with what the MS_03 spec requires at ~90
+%   points in time. Prints a PASS/FAIL table plus a timeline of state and
+%   message changes. Paste the whole output back if anything fails.
 
-here = fileparts(mfilename('fullpath'));
-mdl  = 'MS_03_Team_49_Diagram';
-slx  = fullfile(fileparts(here), [mdl '.slx']);
-if exist(slx, 'file') ~= 2
+if nargin < 1
+    here = fileparts(mfilename('fullpath'));
+    slx  = fullfile(fileparts(here), 'MS_03_Team_49_Diagram.slx');
+end
+% isfile, not exist(...,'file'): exist reports 4 (not 2) for Simulink models.
+if ~isfile(slx)
     error('validate_ms03_diagram:missing', '%s not found. Run build_ms03_diagram first.', slx);
 end
+[~, mdl] = fileparts(slx);       % a model's name is always its file name
 if bdIsLoaded(mdl)
     close_system(mdl, 0);
 end
-load_system(slx);
+loadWithRetry(slx);
 cleanup = onCleanup(@() close_system(mdl, 0));
 
 fprintf('\n=== Static checks ===\n');
@@ -158,25 +162,69 @@ allPassed = staticOk && nPass == size(P, 1);
 fprintf('\n=== Timeline ===\n');
 printChanges(yout, 'ui', {'KEYPAD_LOCKED', 'READY', 'MOVING_STEP', 'WAIT_VISION', ...
     'DESYNC_PAUSE', 'MARKER_LOST', 'REWARD_SEQUENCE', 'WON'});
-printChanges(yout, 'ui_msg', {'none', 'OK KEY', 'CODE INVALID: ACCESS DENIED.', ...
+msgNames = {'none', 'OK KEY', 'CODE INVALID: ACCESS DENIED.', ...
     'AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE.', 'SYNCED', 'DESYNC DETECTED', ...
     'car NOT VISIBLE', 'You have successfully completed the maze!', 'ERR OUT_OF_BOUNDS', ...
-    'ERR BAD_CMD', 'ERR TIMEOUT'});
+    'ERR BAD_CMD', 'ERR TIMEOUT'};
+printChanges(yout, 'ui_msg', msgNames);
+printChanges(yout, 'lcd_msg', msgNames);
 printChanges(yout, 'motor_cmd', {'STOP', 'FWD_STEP', 'BACK_STEP', 'PIVOT_LEFT', 'PIVOT_RIGHT'});
+
+% If the LCD never updates, this says whether the Display region is running
+% at all (is its tick counter advancing?) or whether lcd_show is not writing.
+ticks = double(squeeze(yout{outputIndex('lcd_ticks')}.Values.Data));
+fprintf('  Display region: lcd_ticks max = %g, refreshes = %d\n', ...
+    max(ticks), sum(diff(ticks) < 0));
+if max(ticks) == 0
+    fprintf(2, '  -> counter never advanced: the Display region is not executing.\n');
+elseif sum(diff(ticks) < 0) > 0
+    fprintf('  -> counter is cycling, so lcd_show() is being called on schedule.\n');
+end
 
 fprintf('\n=== Result: %d / %d behaviour checks passed, static checks %s -> %s ===\n\n', ...
     nPass, size(P, 1), passStr(staticOk), passStr(allPassed));
 end
 
+function loadWithRetry(slx)
+% A cloud-synced folder (MATLAB Drive) can briefly hand back a half-written
+% file, which load_system reports as "Could not open source package".
+for attempt = 1:4
+    try
+        load_system(slx);
+        return;
+    catch err
+        d = dir(slx);
+        fprintf(2, '  load attempt %d failed (%d bytes): %s\n', attempt, d(1).bytes, err.message);
+        if attempt == 4
+            rethrow(err);
+        end
+        pause(2);
+    end
+end
+end
+
+function idx = outputIndex(sig)
+% Must match the `outputs` cell array order in build_ms03_diagram.m's
+% buildHarness exactly (also enforced there via explicit 'Port' numbers),
+% since Dataset element naming is not consistent across MATLAB releases.
+order = {'ui', 'ui_msg', 'sync', 'rgb', 'buzzer', 'motor_cmd', 'motor_l', ...
+         'motor_r', 'magnet', 'servo', 'pos_row', 'pos_col', 'pos_heading', ...
+         'lcd_msg', 'lcd_ticks'};
+idx = find(strcmp(order, sig), 1);
+if isempty(idx)
+    error('validate_ms03_diagram:unknownSignal', 'Unknown output signal "%s"', sig);
+end
+end
+
 function val = valueAt(yout, sig, t)
-ts = yout.getElement(sig).Values;
+ts = yout{outputIndex(sig)}.Values;
 data = squeeze(ts.Data);
 idx = find(ts.Time <= t + 1e-9, 1, 'last');
 val = double(data(idx));
 end
 
 function printChanges(yout, sig, names)
-ts = yout.getElement(sig).Values;
+ts = yout{outputIndex(sig)}.Values;
 data = double(squeeze(ts.Data));
 fprintf('  %s:\n', sig);
 prev = NaN;
