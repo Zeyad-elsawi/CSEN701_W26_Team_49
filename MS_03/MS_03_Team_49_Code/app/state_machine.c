@@ -1,177 +1,363 @@
-/*
- * ============================================================================
- * state_machine.c — PURE-C GAME STATE MACHINE (Owner: Member 4)
- * ============================================================================
- * STUB: Member 4 replaces this with the full Phase 1-4 + Reset implementation.
- * This minimal stub lets the firmware compile and respond to basic events
- * (PING -> PONG, KEY -> ok/err, RESET) while the real logic is being built.
- * ============================================================================
- */
-
 #include "state_machine.h"
+
 #include "config.h"
 #include "protocol.h"
 
+#include <stdio.h>
 #include <string.h>
 
+/* All mutable game state is owned by the supervisor task. */
 static game_state_t s_state;
-static uint8_t      s_row;
-static uint8_t      s_col;
-static uint8_t      s_heading;
-static bool         s_orb_active;
+static uint8_t s_row;
+static uint8_t s_col;
+static car_heading_t s_heading;
+static bool s_orb_active;
+static bool s_limit_hit;
+static bool s_camera_at_end;
+static bool s_reward_retreat;
 
-static void actions_clear(sm_actions_t *out)
+/* A commanded move is committed only after the motor reports completion. */
+static uint8_t s_pending_row;
+static uint8_t s_pending_col;
+static car_heading_t s_pending_heading;
+
+static void clear_actions(sm_actions_t *out)
 {
     memset(out, 0, sizeof(*out));
 }
 
-static void enqueue_tx(sm_actions_t *out, const char *line)
+static void add_tx(sm_actions_t *out, const char *line)
 {
-    if (out->tx_count < SM_MAX_TX_LINES) {
-        size_t len = strlen(line);
-        if (len >= SM_TX_LINE_MAX_LEN) {
-            len = SM_TX_LINE_MAX_LEN - 1u;
-        }
-        memcpy(out->tx_lines[out->tx_count].line, line, len);
-        out->tx_lines[out->tx_count].line[len] = '\0';
-        out->tx_count++;
+    if (out->tx_count >= SM_MAX_TX_LINES || line == NULL) {
+        return;
     }
+
+    tx_msg_t *msg = &out->tx_lines[out->tx_count];
+    size_t len = strlen(line);
+    if (len >= sizeof(msg->line)) {
+        len = sizeof(msg->line) - 1u;
+    }
+    memcpy(msg->line, line, len);
+    msg->line[len] = '\0';
+    out->tx_count++;
+}
+
+static void add_state(sm_actions_t *out)
+{
+    char line[SM_TX_LINE_MAX_LEN];
+    (void)protocol_fmt_state(line, sizeof(line), s_state);
+    add_tx(out, line);
+}
+
+static void add_position(sm_actions_t *out)
+{
+    char line[SM_TX_LINE_MAX_LEN];
+    (void)protocol_fmt_pos(line, sizeof(line), s_row, s_col, s_heading);
+    add_tx(out, line);
+}
+
+static void add_status(sm_actions_t *out, vision_status_t status)
+{
+    char line[SM_TX_LINE_MAX_LEN];
+    (void)protocol_fmt_status(line, sizeof(line), status);
+    add_tx(out, line);
+}
+
+static void set_motor(sm_actions_t *out, motor_cmd_type_t type,
+                      uint32_t duration_ms)
+{
+    out->has_motor_cmd = true;
+    out->motor_cmd.type = type;
+    out->motor_cmd.speed = (type == MOTOR_CMD_STOP) ? 0u : DRIVE_SPEED_PWM;
+    out->motor_cmd.duration_ms = duration_ms;
+}
+
+static void feedback_rgb(sm_actions_t *out, rgb_color_t color)
+{
+    out->has_feedback_cmd = true;
+    out->feedback_cmd.set_rgb = true;
+    out->feedback_cmd.rgb_color = color;
+}
+
+static void show_message(sm_actions_t *out, const char *row0, const char *row1)
+{
+    out->has_display_msg = true;
+    (void)snprintf(out->display_msg.row0, sizeof(out->display_msg.row0), "%s", row0);
+    (void)snprintf(out->display_msg.row1, sizeof(out->display_msg.row1), "%s", row1);
+}
+
+static bool cell_in_bounds(uint8_t row, uint8_t col)
+{
+    return row < MAZE_ROWS && col < MAZE_COLS;
+}
+
+static bool tracked_at_end(void)
+{
+    return s_row == MAZE_END_ROW && s_col == MAZE_END_COL;
+}
+
+static void begin_reward(sm_actions_t *out)
+{
+    s_state = SM_REWARD_SEQUENCE;
+    set_motor(out, MOTOR_CMD_STOP, 0u);
+    feedback_rgb(out, RGB_COLOR_BLUE);
+    out->feedback_cmd.set_electromagnet = true;
+    out->feedback_cmd.electromagnet_hold = false;
+    out->feedback_cmd.set_servo = true;
+    out->feedback_cmd.servo_angle_deg = 90u;
+    out->servo_timer = SM_TIMER_START;
+    show_message(out, "Maze complete", "Reward released");
+    add_state(out);
+}
+
+static bool reward_condition_met(void)
+{
+    return s_limit_hit && s_camera_at_end && tracked_at_end();
+}
+
+static void maybe_begin_reward(sm_actions_t *out)
+{
+    if (s_state != SM_REWARD_SEQUENCE && s_state != SM_WON &&
+        reward_condition_met()) {
+        begin_reward(out);
+    }
+}
+
+static bool calculate_move(move_dir_t dir, motor_cmd_t *cmd,
+                           uint8_t *row, uint8_t *col,
+                           car_heading_t *heading)
+{
+    int next_row = (int)s_row;
+    int next_col = (int)s_col;
+    *row = s_row;
+    *col = s_col;
+    *heading = s_heading;
+    cmd->speed = DRIVE_SPEED_PWM;
+
+    switch (dir) {
+    case MOVE_DIR_UP:
+        cmd->type = MOTOR_CMD_FWD_STEP;
+        cmd->duration_ms = STEP_FORWARD_MS;
+        switch (s_heading) {
+        case HEADING_NORTH: next_row--; break;
+        case HEADING_EAST:  next_col++; break;
+        case HEADING_SOUTH: next_row++; break;
+        case HEADING_WEST:  next_col--; break;
+        default: return false;
+        }
+        break;
+    case MOVE_DIR_DOWN:
+        cmd->type = MOTOR_CMD_BACK_STEP;
+        cmd->duration_ms = STEP_BACKWARD_MS;
+        switch (s_heading) {
+        case HEADING_NORTH: next_row++; break;
+        case HEADING_EAST:  next_col--; break;
+        case HEADING_SOUTH: next_row--; break;
+        case HEADING_WEST:  next_col++; break;
+        default: return false;
+        }
+        break;
+    case MOVE_DIR_LEFT:
+        cmd->type = MOTOR_CMD_PIVOT_LEFT;
+        cmd->duration_ms = PIVOT_90_DEG_MS;
+        *heading = (car_heading_t)(((unsigned)s_heading + 3u) % 4u);
+        break;
+    case MOVE_DIR_RIGHT:
+        cmd->type = MOTOR_CMD_PIVOT_RIGHT;
+        cmd->duration_ms = PIVOT_90_DEG_MS;
+        *heading = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
+        break;
+    default:
+        return false;
+    }
+
+    if (next_row < 0 || next_col < 0 ||
+        next_row >= (int)MAZE_ROWS || next_col >= (int)MAZE_COLS) {
+        return false;
+    }
+
+    *row = (uint8_t)next_row;
+    *col = (uint8_t)next_col;
+    return true;
+}
+
+static void reset_game(sm_actions_t *out)
+{
+    s_state = SM_KEYPAD_LOCKED;
+    s_row = MAZE_START_ROW;
+    s_col = MAZE_START_COL;
+    s_heading = (car_heading_t)MAZE_START_HEADING;
+    s_pending_row = s_row;
+    s_pending_col = s_col;
+    s_pending_heading = s_heading;
+    s_orb_active = false;
+    s_limit_hit = false;
+    s_camera_at_end = false;
+    s_reward_retreat = false;
+
+    set_motor(out, MOTOR_CMD_STOP, 0u);
+    out->has_feedback_cmd = true;
+    out->feedback_cmd.set_rgb = true;
+    out->feedback_cmd.rgb_color = RGB_COLOR_RED;
+    out->feedback_cmd.set_buzzer = true;
+    out->feedback_cmd.buzzer_on = false;
+    out->feedback_cmd.set_electromagnet = true;
+    out->feedback_cmd.electromagnet_hold = true;
+    out->feedback_cmd.set_servo = true;
+    out->feedback_cmd.servo_angle_deg = 0u;
+    out->buzzer_timer = SM_TIMER_STOP;
+    out->desync_timer = SM_TIMER_STOP;
+    out->servo_timer = SM_TIMER_STOP;
+    show_message(out, "Team 49 - MS_03", "Enter Code");
+    add_state(out);
 }
 
 void sm_init(void)
 {
-    s_state      = SM_KEYPAD_LOCKED;
-    s_row        = MAZE_START_ROW;
-    s_col        = MAZE_START_COL;
-    s_heading    = MAZE_START_HEADING;
+    s_state = SM_KEYPAD_LOCKED;
+    s_row = MAZE_START_ROW;
+    s_col = MAZE_START_COL;
+    s_heading = (car_heading_t)MAZE_START_HEADING;
+    s_pending_row = s_row;
+    s_pending_col = s_col;
+    s_pending_heading = s_heading;
     s_orb_active = false;
+    s_limit_hit = false;
+    s_camera_at_end = false;
+    s_reward_retreat = false;
 }
 
 void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
 {
-    actions_clear(out);
+    if (out == NULL) {
+        return;
+    }
+    clear_actions(out);
     if (ev == NULL) {
         return;
     }
 
-    char buf[SM_TX_LINE_MAX_LEN];
-
     if (ev->type == EV_CMD_PING) {
-        protocol_fmt_pong(buf, sizeof buf);
-        enqueue_tx(out, buf);
+        char line[SM_TX_LINE_MAX_LEN];
+        (void)protocol_fmt_pong(line, sizeof(line));
+        add_tx(out, line);
         return;
     }
 
     if (ev->type == EV_CMD_RESET || ev->type == EV_RESET_PRESSED) {
-        s_state   = SM_KEYPAD_LOCKED;
-        s_row     = MAZE_START_ROW;
-        s_col     = MAZE_START_COL;
-        s_heading = MAZE_START_HEADING;
-        s_orb_active = false;
+        reset_game(out);
+        return;
+    }
 
-        out->has_motor_cmd = true;
-        out->motor_cmd.type = MOTOR_CMD_STOP;
-
+    if (ev->type == EV_ORB_ON) {
+        s_orb_active = true;
+        if (s_state != SM_REWARD_SEQUENCE && s_state != SM_WON) {
+            feedback_rgb(out, RGB_COLOR_GREEN);
+        }
         out->has_feedback_cmd = true;
-        out->feedback_cmd.set_rgb = true;
-        out->feedback_cmd.rgb_color = RGB_COLOR_RED;
-        out->feedback_cmd.set_electromagnet = true;
-        out->feedback_cmd.electromagnet_hold = true;
-        out->feedback_cmd.set_servo = true;
-        out->feedback_cmd.servo_angle_deg = 0;
         out->feedback_cmd.set_buzzer = true;
         out->feedback_cmd.buzzer_on = false;
-
         out->buzzer_timer = SM_TIMER_STOP;
-        out->desync_timer = SM_TIMER_STOP;
-        out->servo_timer  = SM_TIMER_STOP;
+        {
+            char line[SM_TX_LINE_MAX_LEN];
+            (void)protocol_fmt_auth(line, sizeof(line), true);
+            add_tx(out, line);
+        }
+        return;
+    }
 
-        out->has_display_msg = true;
-        snprintf(out->display_msg.row0, sizeof out->display_msg.row0, "Team 49 - MS_03");
-        snprintf(out->display_msg.row1, sizeof out->display_msg.row1, "Enter Code");
-
-        protocol_fmt_state(buf, sizeof buf, s_state);
-        enqueue_tx(out, buf);
+    if (ev->type == EV_ORB_OFF) {
+        s_orb_active = false;
+        if (s_state != SM_REWARD_SEQUENCE && s_state != SM_WON) {
+            feedback_rgb(out, RGB_COLOR_RED);
+            out->has_feedback_cmd = true;
+            out->feedback_cmd.set_buzzer = true;
+            out->feedback_cmd.buzzer_on = true;
+            out->buzzer_timer = SM_TIMER_START;
+        }
+        if (s_state == SM_MOVING_STEP) {
+            set_motor(out, MOTOR_CMD_STOP, 0u);
+        }
+        {
+            char line[SM_TX_LINE_MAX_LEN];
+            (void)protocol_fmt_auth(line, sizeof(line), false);
+            add_tx(out, line);
+        }
         return;
     }
 
     switch (s_state) {
     case SM_KEYPAD_LOCKED:
         if (ev->type == EV_CMD_KEY) {
-            if (strcmp(ev->data.code, CLUE_CODE_STR) == 0) {
+            char line[SM_TX_LINE_MAX_LEN];
+            if (strncmp(ev->data.code, CLUE_CODE_STR, SM_CODE_MAX_LEN) == 0) {
                 s_state = SM_READY;
-                protocol_fmt_key_ok(buf, sizeof buf);
-                enqueue_tx(out, buf);
-                protocol_fmt_pos(buf, sizeof buf, s_row, s_col, (car_heading_t)s_heading);
-                enqueue_tx(out, buf);
-                protocol_fmt_state(buf, sizeof buf, s_state);
-                enqueue_tx(out, buf);
-
-                out->has_display_msg = true;
-                snprintf(out->display_msg.row0, sizeof out->display_msg.row0, "Unlocked!");
-                snprintf(out->display_msg.row1, sizeof out->display_msg.row1, "Move the car");
-
+                (void)protocol_fmt_key_ok(line, sizeof(line));
+                add_tx(out, line);
+                add_position(out);
+                add_state(out);
                 out->has_feedback_cmd = true;
                 out->feedback_cmd.set_electromagnet = true;
                 out->feedback_cmd.electromagnet_hold = true;
+                show_message(out, "Unlocked!", "Move the car");
             } else {
-                protocol_fmt_code_invalid(buf, sizeof buf);
-                enqueue_tx(out, buf);
+                (void)protocol_fmt_code_invalid(line, sizeof(line));
+                add_tx(out, line);
+                show_message(out, "Code invalid", "Try again");
             }
         }
         break;
 
     case SM_READY:
-        if (ev->type == EV_ORB_ON) {
-            s_orb_active = true;
-            out->has_feedback_cmd = true;
-            out->feedback_cmd.set_rgb = true;
-            out->feedback_cmd.rgb_color = RGB_COLOR_GREEN;
-            protocol_fmt_auth(buf, sizeof buf, true);
-            enqueue_tx(out, buf);
-        } else if (ev->type == EV_ORB_OFF) {
-            s_orb_active = false;
-            out->has_feedback_cmd = true;
-            out->feedback_cmd.set_rgb = true;
-            out->feedback_cmd.rgb_color = RGB_COLOR_RED;
-            out->feedback_cmd.set_buzzer = true;
-            out->feedback_cmd.buzzer_on = true;
-            out->buzzer_timer = SM_TIMER_START;
-            protocol_fmt_auth(buf, sizeof buf, false);
-            enqueue_tx(out, buf);
-        } else if (ev->type == EV_CMD_MOVE) {
+        if (ev->type == EV_CMD_MOVE) {
             if (!s_orb_active) {
-                protocol_fmt_auth_failed(buf, sizeof buf);
-                enqueue_tx(out, buf);
-            } else {
-                s_state = SM_MOVING_STEP;
-                out->has_motor_cmd = true;
-                out->motor_cmd.speed = DRIVE_SPEED_PWM;
-                switch (ev->data.dir) {
-                case MOVE_DIR_UP:
-                    out->motor_cmd.type = MOTOR_CMD_FWD_STEP;
-                    out->motor_cmd.duration_ms = STEP_FORWARD_MS;
-                    break;
-                case MOVE_DIR_DOWN:
-                    out->motor_cmd.type = MOTOR_CMD_BACK_STEP;
-                    out->motor_cmd.duration_ms = STEP_BACKWARD_MS;
-                    break;
-                case MOVE_DIR_LEFT:
-                    out->motor_cmd.type = MOTOR_CMD_PIVOT_LEFT;
-                    out->motor_cmd.duration_ms = PIVOT_90_DEG_MS;
-                    break;
-                case MOVE_DIR_RIGHT:
-                    out->motor_cmd.type = MOTOR_CMD_PIVOT_RIGHT;
-                    out->motor_cmd.duration_ms = PIVOT_90_DEG_MS;
-                    break;
-                default:
-                    s_state = SM_READY;
-                    out->has_motor_cmd = false;
-                    break;
-                }
-                protocol_fmt_state(buf, sizeof buf, s_state);
-                enqueue_tx(out, buf);
+                char line[SM_TX_LINE_MAX_LEN];
+                (void)protocol_fmt_auth_failed(line, sizeof(line));
+                add_tx(out, line);
+                show_message(out, "Authentication", "Place hand on orb");
+                break;
             }
+
+            motor_cmd_t cmd;
+            uint8_t row, col;
+            car_heading_t heading;
+            if (!calculate_move(ev->data.dir, &cmd, &row, &col, &heading)) {
+                char line[SM_TX_LINE_MAX_LEN];
+                (void)protocol_fmt_err(line, sizeof(line), "OUT_OF_BOUNDS");
+                add_tx(out, line);
+                break;
+            }
+
+            s_pending_row = row;
+            s_pending_col = col;
+            s_pending_heading = heading;
+            s_reward_retreat = false;
+            s_state = SM_MOVING_STEP;
+            out->has_motor_cmd = true;
+            out->motor_cmd = cmd;
+            add_state(out);
+        } else if (ev->type == EV_LIMIT_HIT) {
+            s_limit_hit = true;
+            maybe_begin_reward(out);
+        } else if (ev->type == EV_LIMIT_RELEASED) {
+            s_limit_hit = false;
+        } else if (ev->type == EV_VISION_CELL) {
+            if (cell_in_bounds(ev->data.cell.row, ev->data.cell.col)) {
+                s_camera_at_end = ev->data.cell.row == MAZE_END_ROW &&
+                                  ev->data.cell.col == MAZE_END_COL;
+                if (s_row != ev->data.cell.row || s_col != ev->data.cell.col) {
+                    s_row = ev->data.cell.row;
+                    s_col = ev->data.cell.col;
+                    add_position(out);
+                }
+                maybe_begin_reward(out);
+            }
+        } else if (ev->type == EV_VISION_LOST) {
+            s_camera_at_end = false;
+            s_state = SM_MARKER_LOST;
+            add_status(out, VISION_NOT_VISIBLE);
+            add_state(out);
+            show_message(out, "car NOT VISIBLE", "Waiting for camera");
         } else if (ev->type == EV_TIMER_BUZZER_DONE) {
             out->has_feedback_cmd = true;
             out->feedback_cmd.set_buzzer = true;
@@ -180,90 +366,162 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
         break;
 
     case SM_MOVING_STEP:
-        if (ev->type == EV_ORB_OFF) {
-            s_orb_active = false;
-            out->has_motor_cmd = true;
-            out->motor_cmd.type = MOTOR_CMD_STOP;
-            out->has_feedback_cmd = true;
-            out->feedback_cmd.set_rgb = true;
-            out->feedback_cmd.rgb_color = RGB_COLOR_RED;
-            out->feedback_cmd.set_buzzer = true;
-            out->feedback_cmd.buzzer_on = true;
-            out->buzzer_timer = SM_TIMER_START;
-            protocol_fmt_auth(buf, sizeof buf, false);
-            enqueue_tx(out, buf);
+        if (ev->type == EV_LIMIT_HIT) {
+            s_limit_hit = true;
+        } else if (ev->type == EV_LIMIT_RELEASED) {
+            s_limit_hit = false;
         } else if (ev->type == EV_STEP_FINISHED) {
-            s_state = SM_WAIT_VISION;
-            protocol_fmt_step_done(buf, sizeof buf);
-            enqueue_tx(out, buf);
-            protocol_fmt_state(buf, sizeof buf, s_state);
-            enqueue_tx(out, buf);
+            s_row = s_pending_row;
+            s_col = s_pending_col;
+            s_heading = s_pending_heading;
+            add_position(out);
+            if (s_reward_retreat) {
+                s_reward_retreat = false;
+                s_state = SM_WON;
+                set_motor(out, MOTOR_CMD_STOP, 0u);
+                {
+                    char line[SM_TX_LINE_MAX_LEN];
+                    (void)protocol_fmt_win(line, sizeof(line));
+                    add_tx(out, line);
+                }
+                show_message(out, "You have won!", "Congratulations");
+            } else {
+                s_state = SM_WAIT_VISION;
+                {
+                    char line[SM_TX_LINE_MAX_LEN];
+                    (void)protocol_fmt_step_done(line, sizeof(line));
+                    add_tx(out, line);
+                }
+            }
+            add_state(out);
         } else if (ev->type == EV_STEP_ABORTED) {
-            s_state = SM_READY;
-            protocol_fmt_state(buf, sizeof buf, s_state);
-            enqueue_tx(out, buf);
-        } else if (ev->type == EV_TIMER_BUZZER_DONE) {
-            out->has_feedback_cmd = true;
-            out->feedback_cmd.set_buzzer = true;
-            out->feedback_cmd.buzzer_on = false;
+            if (s_reward_retreat) {
+                s_reward_retreat = false;
+                /* Do not report a win if the required retreat was aborted. */
+                s_state = SM_REWARD_SEQUENCE;
+                set_motor(out, MOTOR_CMD_STOP, 0u);
+                {
+                    char line[SM_TX_LINE_MAX_LEN];
+                    (void)protocol_fmt_err(line, sizeof(line), "RETREAT_ABORTED");
+                    add_tx(out, line);
+                }
+                show_message(out, "Retreat aborted", "Reset to continue");
+            } else {
+                s_state = SM_WAIT_VISION;
+                {
+                    char line[SM_TX_LINE_MAX_LEN];
+                    (void)protocol_fmt_step_done(line, sizeof(line));
+                    add_tx(out, line);
+                }
+            }
+            add_state(out);
         }
         break;
 
     case SM_WAIT_VISION:
-        if (ev->type == EV_VISION_CELL) {
-            if (ev->data.cell.row == s_row && ev->data.cell.col == s_col) {
-                s_state = SM_READY;
-                protocol_fmt_status(buf, sizeof buf, VISION_SYNCED);
-                enqueue_tx(out, buf);
-            } else {
-                s_state = SM_DESYNC_PAUSE;
-                s_row = ev->data.cell.row;
-                s_col = ev->data.cell.col;
-                protocol_fmt_pos(buf, sizeof buf, s_row, s_col, (car_heading_t)s_heading);
-                enqueue_tx(out, buf);
-                protocol_fmt_status(buf, sizeof buf, VISION_DESYNC);
-                enqueue_tx(out, buf);
-                out->desync_timer = SM_TIMER_START;
-            }
-            if (ev->data.cell.row == MAZE_END_ROW && ev->data.cell.col == MAZE_END_COL) {
-                /* TODO: Member 4 — check limit_hit too for full reward logic */
-            }
-            protocol_fmt_state(buf, sizeof buf, s_state);
-            enqueue_tx(out, buf);
-        } else if (ev->type == EV_VISION_LOST) {
+    case SM_MARKER_LOST:
+        if (ev->type == EV_LIMIT_HIT) {
+            s_limit_hit = true;
+        } else if (ev->type == EV_LIMIT_RELEASED) {
+            s_limit_hit = false;
+        }
+        if (ev->type == EV_VISION_LOST) {
+            s_camera_at_end = false;
             s_state = SM_MARKER_LOST;
-            protocol_fmt_status(buf, sizeof buf, VISION_NOT_VISIBLE);
-            enqueue_tx(out, buf);
-            protocol_fmt_state(buf, sizeof buf, s_state);
-            enqueue_tx(out, buf);
+            add_status(out, VISION_NOT_VISIBLE);
+            add_state(out);
+            show_message(out, "car NOT VISIBLE", "Waiting for camera");
+        } else if (ev->type == EV_VISION_CELL &&
+                   cell_in_bounds(ev->data.cell.row, ev->data.cell.col)) {
+            uint8_t camera_row = ev->data.cell.row;
+            uint8_t camera_col = ev->data.cell.col;
+            bool synced = camera_row == s_row && camera_col == s_col;
+            s_camera_at_end = camera_row == MAZE_END_ROW && camera_col == MAZE_END_COL;
+
+            if (!synced) {
+                s_row = camera_row;
+                s_col = camera_col;
+                add_position(out);
+                s_state = SM_DESYNC_PAUSE;
+                out->desync_timer = SM_TIMER_START;
+                add_status(out, VISION_DESYNC);
+                show_message(out, "DESYNC DETECTED", "Pausing 1 second");
+            } else {
+                s_state = SM_READY;
+                add_status(out, VISION_SYNCED);
+                show_message(out, "SYNCED", "Ready to move");
+            }
+            add_state(out);
+            maybe_begin_reward(out);
+        } else {
+            maybe_begin_reward(out);
         }
         break;
 
     case SM_DESYNC_PAUSE:
-        if (ev->type == EV_TIMER_DESYNC_DONE) {
+        if (ev->type == EV_LIMIT_HIT) {
+            s_limit_hit = true;
+        } else if (ev->type == EV_LIMIT_RELEASED) {
+            s_limit_hit = false;
+        } else if (ev->type == EV_VISION_LOST) {
+            s_camera_at_end = false;
+            s_state = SM_MARKER_LOST;
+            out->desync_timer = SM_TIMER_STOP;
+            add_status(out, VISION_NOT_VISIBLE);
+            add_state(out);
+            show_message(out, "car NOT VISIBLE", "Waiting for camera");
+        } else if (ev->type == EV_VISION_CELL &&
+                   cell_in_bounds(ev->data.cell.row, ev->data.cell.col)) {
+            s_camera_at_end = ev->data.cell.row == MAZE_END_ROW &&
+                              ev->data.cell.col == MAZE_END_COL;
+        } else if (ev->type == EV_TIMER_DESYNC_DONE) {
             s_state = SM_READY;
-            protocol_fmt_state(buf, sizeof buf, s_state);
-            enqueue_tx(out, buf);
+            add_state(out);
         }
-        break;
-
-    case SM_MARKER_LOST:
-        if (ev->type == EV_VISION_CELL) {
-            s_state = SM_READY;
-            s_row = ev->data.cell.row;
-            s_col = ev->data.cell.col;
-            protocol_fmt_pos(buf, sizeof buf, s_row, s_col, (car_heading_t)s_heading);
-            enqueue_tx(out, buf);
-            protocol_fmt_status(buf, sizeof buf, VISION_SYNCED);
-            enqueue_tx(out, buf);
-            protocol_fmt_state(buf, sizeof buf, s_state);
-            enqueue_tx(out, buf);
-        }
+        maybe_begin_reward(out);
         break;
 
     case SM_REWARD_SEQUENCE:
-    case SM_WON:
-        /* TODO: Member 4 — full reward sequence + WIN state */
+        if (ev->type == EV_TIMER_SERVO_DONE) {
+            out->servo_timer = SM_TIMER_STOP;
+            out->has_feedback_cmd = true;
+            out->feedback_cmd.set_servo = true;
+            out->feedback_cmd.servo_angle_deg = 0u;
+            s_state = SM_MOVING_STEP;
+            s_reward_retreat = true;
+            s_pending_row = s_row;
+            s_pending_col = s_col;
+            s_pending_heading = s_heading;
+            switch (s_heading) {
+            case HEADING_NORTH: s_pending_row++; break;
+            case HEADING_EAST:  s_pending_col--; break;
+            case HEADING_SOUTH: s_pending_row--; break;
+            case HEADING_WEST:  s_pending_col++; break;
+            default: break;
+            }
+            /* The reward retreat is best-effort at a boundary. */
+            if (!cell_in_bounds(s_pending_row, s_pending_col)) {
+                s_pending_row = s_row;
+                s_pending_col = s_col;
+            }
+            set_motor(out, MOTOR_CMD_BACK_STEP, STEP_BACKWARD_MS);
+            add_state(out);
+        }
         break;
+
+    case SM_WON:
+        if (ev->type == EV_LIMIT_RELEASED) {
+            s_limit_hit = false;
+        } else if (ev->type == EV_LIMIT_HIT) {
+            s_limit_hit = true;
+        }
+        break;
+    }
+
+    if (ev->type == EV_TIMER_BUZZER_DONE &&
+        s_state != SM_REWARD_SEQUENCE && s_state != SM_WON) {
+        out->has_feedback_cmd = true;
+        out->feedback_cmd.set_buzzer = true;
+        out->feedback_cmd.buzzer_on = false;
     }
 }
