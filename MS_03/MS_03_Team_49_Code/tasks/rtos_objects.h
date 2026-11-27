@@ -23,8 +23,14 @@
  *   supervisor --display_msg_t-->  xDisplayMailbox --> display_task (len-1, overwrite)
  *   supervisor --tx_msg_t-->       xTxQueue        --> comm_task
  *
- *   xSysEvents bits: BIT_MOTION_ABORT (sensor sets -> motor polls & clears)
- *                    BIT_ORB_ACTIVE   (sensor sets/clears level of the orb)
+ *   xSysEvents bits: BIT_ORB_ACTIVE   (sensor sets/clears level of the orb)
+ *                    BIT_MOTION_ABORT — "stop the step in progress NOW":
+ *                      SET   by sensor_task (orb lost / limit hit / reset btn)
+ *                            and supervisor_task (with every MOTOR_CMD_STOP);
+ *                      POLLED by motor_task every MOTOR_TICK_MS while moving;
+ *                      CLEARED by motor_task when it acts on it AND at the
+ *                            start of every new step (a bit raised while the
+ *                            car was idle is stale and must not cancel it).
  *
  * Shared-resource rules (Tutorial 7 Appendix A9):
  *   - xI2cMutex   guards the I2C0 bus / LCD   (display_task is the only user)
