@@ -5,6 +5,39 @@
 
 ---
 
+## 0. TL;DR — which Python and how to test (read this first)
+
+**Which Python?** Use **Anaconda Prompt** (Start menu) so `python` is the Anaconda one. It already has `opencv-contrib-python 4.11.0.86`, `numpy 1.26.4`, `Flask`, `pyserial`. The `python` that Git Bash / MSYS2 puts on PATH has no pip and **cannot** run OpenCV. From any other terminal use the full path:
+`& C:\Users\markr\anaconda3\python.exe laptop_vision\calibrate.py --markers`.
+Use the **same** interpreter for calibrate, tracker and web app (mixing them gives `ModuleNotFoundError`).
+Another laptop: `pip install opencv-contrib-python==4.11.0.86 numpy==1.26.4 flask pyserial`.
+
+**Test ladder** (run from `MS_03\MS_03_Team_49_Code`):
+
+| # | Needs | Command | Pass looks like |
+| :-- | :-- | :-- | :-- |
+| 1 | nothing | `python laptop_vision\vision_tracker.py --selftest` | last line `ALL TESTS PASSED` (21 checks) |
+| 2 | nothing | `python laptop_web\test_mock_flow.py` | `ALL PASSED` |
+| 3a | webcam + printed markers | `python laptop_vision\calibrate.py --markers` | window sees all 4 corner markers, saves `calibration.json` after ~10 stable frames (fallback: `--click`) |
+| 3b | same | `python laptop_vision\vision_tracker.py --debug` | orange grid lines up with the maze; the checks in the table below pass |
+| 4 | webcam + Pico firmware | `python laptop_web\app.py --port COM5` | browser badge `vision: camera`; each step ends SYNCED / DESYNC DETECTED / car NOT VISIBLE |
+
+**Test 3b checks** (press `q` to quit):
+
+| Do this | Expect |
+| :-- | :-- |
+| Car in each of the 8 cells | text shows the matching `cell r<row> c<col>` |
+| Cover the car marker with your hand | red `car NOT VISIBLE` within ~0.5 s |
+| Uncover it | cell reappears within a few frames |
+| Rotate the car 90° | `head` changes (0=N, 90=E, 180=S, 270=W) |
+| Nudge the camera slightly | the orange grid re-snaps by itself |
+
+No printer yet? You can try the PNGs from `laptop_vision\markers\` full-screen on a phone (glare can hurt detection — use paper for the demo). Wrong camera/no picture: `--camera 1`, then `--camera 2`.
+
+**Status:** Tests 1–2 pass. Tests 3–4 need the physical setup / firmware (not yet verified on real hardware). **`calibration.json` is per camera + laptop + maze position — never commit or copy it; recalibrate on each setup.**
+
+---
+
 ## 1. What the vision system does (background)
 
 ### 1.1 Why the camera is on the laptop, not the Pico (from MS_02)
