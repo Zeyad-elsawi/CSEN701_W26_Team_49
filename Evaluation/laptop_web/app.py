@@ -1,0 +1,169 @@
+"""
+Flask web server for the Logic Grid Car (Member 1).
+
+    python laptop_web/app.py --mock                 # no hardware needed
+    python laptop_web/app.py --port COM5            # real Pico over USB-serial
+    python laptop_web/app.py --port COM5 --no-vision
+
+Browser: http://127.0.0.1:5000
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import queue
+import sys
+
+_CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _CODE_DIR not in sys.path:
+    sys.path.insert(0, _CODE_DIR)
+
+from flask import Flask, Response, jsonify, request  # noqa: E402
+
+from laptop_web.serial_bridge import BaseBridge, build_bridge  # noqa: E402
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _json_body() -> dict:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _err(message: str, status: int = 400):
+    return jsonify({"ok": False, "error": message}), status
+
+
+def create_app(bridge: BaseBridge) -> Flask:
+    app = Flask(__name__,
+                template_folder=os.path.join(_HERE, "templates"),
+                static_folder=os.path.join(_HERE, "static"))
+
+    @app.get("/")
+    def index():
+        with open(os.path.join(_HERE, "templates", "index.html"),
+                  encoding="utf-8") as f:
+            return Response(f.read(), mimetype="text/html")
+
+    @app.get("/api/state")
+    def api_state():
+        return jsonify(bridge.snapshot())
+
+    @app.get("/api/log")
+    def api_log():
+        return jsonify(bridge.log_lines())
+
+    @app.get("/api/stream")
+    def api_stream():
+        q = bridge.subscribe()
+
+        def gen():
+            try:
+                yield "retry: 1000\n\n"
+                yield f"data: {json.dumps(bridge.snapshot())}\n\n"
+                while True:
+                    try:
+                        q.get(timeout=15)
+                        while True:          # collapse bursts into one update
+                            q.get_nowait()
+                    except queue.Empty:
+                        pass
+                    else:
+                        pass
+                    yield f"data: {json.dumps(bridge.snapshot())}\n\n"
+            finally:
+                bridge.unsubscribe(q)
+
+        return Response(gen(), mimetype="text/event-stream",
+                        headers={"Cache-Control": "no-cache",
+                                 "X-Accel-Buffering": "no"})
+
+    @app.post("/api/key")
+    def api_key():
+        code = _json_body().get("code")
+        if not (isinstance(code, str) and len(code) == 4 and code.isascii()
+                and code.isdigit()):
+            return _err("code must be exactly 4 digits")
+        if not bridge.submit_key(code):
+            return _err("Pico not connected", 503)
+        return jsonify({"ok": True})
+
+    @app.post("/api/move")
+    def api_move():
+        direction = _json_body().get("dir")
+        if direction not in ("up", "down", "left", "right"):
+            return _err("dir must be up, down, left or right")
+        if not bridge.submit_move(direction):
+            return _err("Pico not connected", 503)
+        return jsonify({"ok": True})
+
+    @app.post("/api/reset")
+    def api_reset():
+        bridge.submit_reset()
+        return jsonify({"ok": True})
+
+    # ---- mock-only helpers (404 on real hardware) ----
+    def _mock_only():
+        return getattr(bridge, "pico", None) if bridge.mode == "mock" else None
+
+    @app.post("/api/mock/orb")
+    def mock_orb():
+        pico = _mock_only()
+        if pico is None:
+            return _err("not available", 404)
+        pico.set_orb(bool(_json_body().get("on", True)))
+        return jsonify({"ok": True})
+
+    @app.post("/api/mock/slip")
+    def mock_slip():
+        pico = _mock_only()
+        if pico is None:
+            return _err("not available", 404)
+        pico.force_slip()
+        return jsonify({"ok": True})
+
+    @app.post("/api/mock/marker")
+    def mock_marker():
+        pico = _mock_only()
+        if pico is None:
+            return _err("not available", 404)
+        pico.set_marker_visible(bool(_json_body().get("visible", True)))
+        return jsonify({"ok": True})
+
+    @app.post("/api/mock/win")
+    def mock_win():
+        pico = _mock_only()
+        if pico is None:
+            return _err("not available", 404)
+        pico.trigger_win()
+        return jsonify({"ok": True})
+
+    return app
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Logic Grid Car web UI")
+    ap.add_argument("--mock", action="store_true", help="simulated Pico + camera")
+    ap.add_argument("--port", default="COM5", help="Pico serial port")
+    ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--no-vision", action="store_true",
+                    help="do not use the camera tracker (fallback tracker)")
+    ap.add_argument("--http-port", type=int, default=5000)
+    args = ap.parse_args()
+
+    bridge = build_bridge(args.mock, args.port, args.baud, args.no_vision)
+    bridge.start()
+    app = create_app(bridge)
+    print(f"[web] http://127.0.0.1:{args.http_port}  "
+          f"({'MOCK' if args.mock else args.port}, vision={bridge.vision_source})")
+    try:
+        app.run(host="127.0.0.1", port=args.http_port, threaded=True,
+                use_reloader=False)
+    finally:
+        bridge.stop()
+
+
+if __name__ == "__main__":
+    main()
