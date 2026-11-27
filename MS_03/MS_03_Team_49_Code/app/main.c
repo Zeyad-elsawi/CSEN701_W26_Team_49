@@ -23,6 +23,12 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "rtos_objects.h"
+#include "motor_task.h"
+#include "sensor_task.h"
+#include "comm_task.h"
+#include "supervisor_task.h"
+#include "feedback_task.h"
+#include "display_task.h"
 #endif
 
 /*
@@ -93,16 +99,12 @@ int main(void)
 
     bool ok = true;
 
-    /* ---- TODO (Member 7): create the 6 application tasks here ----------------
-     * Use the sizes/names from tasks/rtos_objects.h and priorities from config.h:
-     *
-     * ok &= xTaskCreate(motor_task,      TASK_NAME_MOTOR,      STACK_MOTOR_TASK,      NULL, PRIO_MOTOR_TASK,      NULL) == pdPASS;
-     * ok &= xTaskCreate(sensor_task,     TASK_NAME_SENSOR,     STACK_SENSOR_TASK,     NULL, PRIO_SENSOR_TASK,     NULL) == pdPASS;
-     * ok &= xTaskCreate(comm_task,       TASK_NAME_COMM,       STACK_COMM_TASK,       NULL, PRIO_COMM_TASK,       NULL) == pdPASS;
-     * ok &= xTaskCreate(supervisor_task, TASK_NAME_SUPERVISOR, STACK_SUPERVISOR_TASK, NULL, PRIO_SUPERVISOR_TASK, NULL) == pdPASS;
-     * ok &= xTaskCreate(feedback_task,   TASK_NAME_FEEDBACK,   STACK_FEEDBACK_TASK,   NULL, PRIO_FEEDBACK_TASK,   NULL) == pdPASS;
-     * ok &= xTaskCreate(display_task,    TASK_NAME_DISPLAY,    STACK_DISPLAY_TASK,    NULL, PRIO_DISPLAY_TASK,    NULL) == pdPASS;
-     * ------------------------------------------------------------------------- */
+    ok &= xTaskCreate(motor_task,      TASK_NAME_MOTOR,      STACK_MOTOR_TASK,      NULL, PRIO_MOTOR_TASK,      NULL) == pdPASS;
+    ok &= xTaskCreate(sensor_task,     TASK_NAME_SENSOR,     STACK_SENSOR_TASK,     NULL, PRIO_SENSOR_TASK,     NULL) == pdPASS;
+    ok &= xTaskCreate(comm_task,       TASK_NAME_COMM,       STACK_COMM_TASK,       NULL, PRIO_COMM_TASK,       NULL) == pdPASS;
+    ok &= xTaskCreate(supervisor_task, TASK_NAME_SUPERVISOR, STACK_SUPERVISOR_TASK, NULL, PRIO_SUPERVISOR_TASK, NULL) == pdPASS;
+    ok &= xTaskCreate(feedback_task,   TASK_NAME_FEEDBACK,   STACK_FEEDBACK_TASK,   NULL, PRIO_FEEDBACK_TASK,   NULL) == pdPASS;
+    ok &= xTaskCreate(display_task,    TASK_NAME_DISPLAY,    STACK_DISPLAY_TASK,    NULL, PRIO_DISPLAY_TASK,    NULL) == pdPASS;
 
     ok &= xTaskCreate(boot_task, "boot", 512, NULL, PRIO_SUPERVISOR_TASK, NULL) == pdPASS;
     ok &= rtos_stats_task_create();

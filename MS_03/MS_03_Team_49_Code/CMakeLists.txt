@@ -41,13 +41,20 @@ set(MS03_PROJECT_SOURCES
     drivers/motor_driver.c
     drivers/rgb_led_driver.c
     drivers/servo_driver.c
-    # TODO (MS_03): Add tasks/*.c, comms/*.c, and app/state_machine.c as they are implemented
+    comms/protocol.c              # M1: USB-serial ASCII protocol parser/formatters
+    app/state_machine.c           # M4: pure-C game state machine
 )
 
 if(USE_FREERTOS)
     # RTOS-only sources (need FreeRTOS headers)
     list(APPEND MS03_PROJECT_SOURCES
         tasks/rtos_objects.c          # M6: queues, mutexes, event group, timers, hooks, stats
+        tasks/motor_task.c            # M7: motor control task
+        tasks/comm_task.c             # M7: USB-serial communication task
+        tasks/supervisor_task.c       # M7: game supervisor task (runs state machine)
+        tasks/sensor_task.c           # M5: sensor polling task (stub until M5 implements)
+        tasks/feedback_task.c         # M5: actuator feedback task (stub until M5 implements)
+        tasks/display_task.c          # M5: LCD display task (stub until M5 implements)
     )
 endif()
 
