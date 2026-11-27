@@ -5,8 +5,7 @@
  * ============================================================================
  * CONTRACT — PURE-C GAME STATE MACHINE (Owner: Member 4)
  * ============================================================================
- * Stub header so Member 7 (supervisor_task) can compile against the interface.
- * Member 4 implements sm_init() and sm_handle_event() in state_machine.c.
+ * Pure-C game state-machine interface used by the supervisor task.
  *
  * This file has NO FreeRTOS headers — it uses only sm_types.h (Contract C).
  * The supervisor_task dispatches the actions returned in sm_actions_t.
