@@ -32,6 +32,13 @@ static void dispatch_timer(sm_timer_action_t action, rtos_timer_id_t id)
 static void dispatch_actions(const sm_actions_t *act)
 {
     if (act->has_motor_cmd) {
+        if (act->motor_cmd.type == MOTOR_CMD_STOP) {
+            /* M6 fix: motor_task only reads xMotorQueue BETWEEN steps, so a
+             * queued STOP alone would wait for the running step to finish
+             * (up to STEP_FORWARD_MS). The abort bit stops it within
+             * MOTOR_TICK_MS (web RESET, orb lost mid-step, reward start). */
+            (void)xEventGroupSetBits(xSysEvents, BIT_MOTION_ABORT);
+        }
         (void)xQueueSendToBack(xMotorQueue, &act->motor_cmd, pdMS_TO_TICKS(10));
     }
 

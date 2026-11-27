@@ -161,3 +161,29 @@ kept in `g_rtos_fault_task` for the debugger.
 
 The measured WCET includes preemption by higher-priority tasks, so it over-estimates eᵢ. That keeps
 the analysis safe.
+
+**What counts as one job** (already instrumented in every task):
+
+| Task | One job = | Note |
+|---|---|---|
+| `motor` | one CPU burst between 10 ms waits: step start, **each** poll slice, step finish | Not the whole 600 ms step, which is mostly `vTaskDelay`. This matches the p = 10 ms model |
+| `sensor`, `comm`, `display` | one period after `vTaskDelayUntil` | `display` includes the LCD re-detect every 5 s, but only when the LCD is unplugged. That path waits inside `lcd_init()`, which inflates the measured WCET (still safe) |
+| `supervisor` | one event: `sm_handle_event` + dispatch | |
+| `feedback` | one `feedback_cmd_t` | |
+
+## 7. Integration verification (all members merged)
+
+`tasks/test_host/run_test_integration.ps1` runs the **real** `motor`, `sensor`, `supervisor`,
+`feedback` and `display` tasks, the real state machine (M4) and the real protocol (M1) on the real
+kernel. Only the HAL drivers are faked, and the test plays the laptop and the player. It found one
+bug in the shared `BIT_MOTION_ABORT` contract, which is now fixed:
+
+| Symptom (before) | Cause | Fix |
+|---|---|---|
+| After the hand left the orb once, every later step stopped after **10 ms** | `sensor_task` sets `BIT_MOTION_ABORT` even when the car is idle, and only a *moving* `motor_task` cleared it | `motor_task` clears the bit at the **start** of every new step |
+| The game could **never be won** (`ERR RETREAT_ABORTED` instead of `WIN`) | The limit switch left the bit set, which killed the reward's step back | Same fix |
+| Web **RESET** mid-step stopped the car only after the step ended (≤ 600 ms) | `motor_task` reads `xMotorQueue` only between steps | `supervisor_task` raises `BIT_MOTION_ABORT` with every `MOTOR_CMD_STOP`, so the car now stops in **10 ms** |
+
+Result after the fix: integration 33/33, `rtos_objects` 44/44, M5 tasks 43/43, protocol 103/103.
+Every firmware source compiles with `-Wall -Wextra -Wshadow` and no warnings against the real
+`FreeRTOSConfig.h`.
