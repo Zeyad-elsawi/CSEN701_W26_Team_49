@@ -13,7 +13,14 @@ set(CMAKE_CXX_STANDARD 17)
 pico_sdk_init()
 
 # FreeRTOS-Kernel integration (Tutorial 7 Appendix A4).
-# Auto-detects FreeRTOS-Kernel cloned next to pico-sdk OR via FREERTOS_KERNEL_PATH.
+# Preferred: the kernel vendored in this folder (FreeRTOS-Kernel/, see VENDORED.md),
+# so every machine builds the same pinned version. Falls back to FREERTOS_KERNEL_PATH
+# or a FreeRTOS-Kernel cloned next to pico-sdk.
+if(NOT DEFINED FREERTOS_KERNEL_PATH AND NOT DEFINED ENV{FREERTOS_KERNEL_PATH}
+   AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/FreeRTOS-Kernel/tasks.c")
+    set(FREERTOS_KERNEL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/FreeRTOS-Kernel")
+endif()
+
 if(DEFINED FREERTOS_KERNEL_PATH OR DEFINED ENV{FREERTOS_KERNEL_PATH} OR EXISTS "${PICO_SDK_PATH}/../FreeRTOS-Kernel")
     include(FreeRTOS_Kernel_import.cmake)
     set(USE_FREERTOS ON)
@@ -36,6 +43,13 @@ set(MS03_PROJECT_SOURCES
     drivers/servo_driver.c
     # TODO (MS_03): Add tasks/*.c, comms/*.c, and app/state_machine.c as they are implemented
 )
+
+if(USE_FREERTOS)
+    # RTOS-only sources (need FreeRTOS headers)
+    list(APPEND MS03_PROJECT_SOURCES
+        tasks/rtos_objects.c          # M6: queues, mutexes, event group, timers, hooks, stats
+    )
+endif()
 
 add_executable(ms_03_team_49
     ${MS03_PROJECT_SOURCES}
@@ -68,6 +82,9 @@ if(USE_FREERTOS)
     target_compile_definitions(ms_03_team_49 PRIVATE
         configNUMBER_OF_CORES=1
         USE_FREERTOS=1
+        # 1 = print "# STATS" table every 5 s for the RM proof (tasks/RM_ANALYSIS.md §6).
+        # Set to 0 for the final demo build.
+        RTOS_STATS_ENABLE=1
     )
     target_link_libraries(ms_03_team_49
         FreeRTOS-Kernel-Heap4

@@ -18,7 +18,7 @@ $needConfigure = -not (Test-Path "$buildDir/build.ninja")
 
 # Auto-reconfigure if FreeRTOS-Kernel was added after the initial non-RTOS configure
 if (-not $needConfigure) {
-    $hasFreeRtosNow = [bool]$env:FREERTOS_KERNEL_PATH -or (Test-Path "$env:PICO_SDK_PATH/../FreeRTOS-Kernel")
+    $hasFreeRtosNow = [bool]$env:FREERTOS_KERNEL_PATH -or (Test-Path "$env:PICO_SDK_PATH/../FreeRTOS-Kernel") -or (Test-Path "$srcDir/FreeRTOS-Kernel/tasks.c")
     $cacheText = Get-Content "$buildDir/CMakeCache.txt" -Raw -ErrorAction SilentlyContinue
     $hadFreeRtosCached = $cacheText -match "FREERTOS_KERNEL_PATH:PATH="
     if ($hasFreeRtosNow -and (-not $hadFreeRtosCached)) {
