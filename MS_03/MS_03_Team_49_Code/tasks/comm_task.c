@@ -19,6 +19,11 @@
 #include "protocol.h"
 #include "config.h"
 
+#ifdef MS03_WIFI_TCP
+#include "pico/cyw43_arch.h"
+#include "wifi_tcp.h"
+#endif
+
 #define RX_LINE_MAX  PROTOCOL_MAX_LINE_LEN
 
 static char    s_rx_buf[RX_LINE_MAX];
@@ -29,24 +34,36 @@ static void rx_reset(void)
     s_rx_len = 0;
 }
 
-static void rx_process_line(void)
+static void rx_handle_text(const char *line, size_t len)
 {
-    s_rx_buf[s_rx_len] = '\0';
-
-    if (s_rx_len > 0 && s_rx_buf[0] == '#') {
-        rx_reset();
+    if (len == 0u || line[0] == '#') {
         return;
     }
 
+#ifdef MS03_WIFI_TCP
+    if (strcmp(line, "WIFI") == 0) {
+        rtos_debug_printf("[WIFI] IP=%s Port=%u Link=%d Client=%d",
+                          wifi_tcp_ip_str(), (unsigned)WIFI_TCP_PORT,
+                          cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA),
+                          wifi_tcp_client_connected() ? 1 : 0);
+        return;
+    }
+#endif
+
     sys_event_t ev;
-    if (protocol_parse_line(s_rx_buf, &ev) && ev.type != EV_NONE) {
+    if (protocol_parse_line(line, &ev) && ev.type != EV_NONE) {
         rtos_post_event(&ev, pdMS_TO_TICKS(10));
-    } else if (s_rx_len > 0) {
+    } else {
         tx_msg_t err;
         protocol_fmt_err(err.line, sizeof(err.line), "BAD_CMD");
         (void)xQueueSendToBack(xTxQueue, &err, 0);
     }
+}
 
+static void rx_process_line(void)
+{
+    s_rx_buf[s_rx_len] = '\0';
+    rx_handle_text(s_rx_buf, s_rx_len);
     rx_reset();
 }
 
@@ -71,6 +88,13 @@ static void rx_poll(void)
             rx_reset();
         }
     }
+
+#ifdef MS03_WIFI_TCP
+    char wifi_line[RX_LINE_MAX];
+    while (wifi_tcp_pop_line(wifi_line, sizeof(wifi_line))) {
+        rx_handle_text(wifi_line, strlen(wifi_line));
+    }
+#endif
 }
 
 static void tx_drain(void)
@@ -78,6 +102,9 @@ static void tx_drain(void)
     tx_msg_t msg;
     while (xQueueReceive(xTxQueue, &msg, 0) == pdPASS) {
         rtos_usb_write(msg.line, pdMS_TO_TICKS(20));
+#ifdef MS03_WIFI_TCP
+        wifi_tcp_send(msg.line);
+#endif
     }
 }
 

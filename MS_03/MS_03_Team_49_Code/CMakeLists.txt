@@ -42,6 +42,7 @@ set(MS03_PROJECT_SOURCES
     drivers/rgb_led_driver.c
     drivers/servo_driver.c
     comms/protocol.c              # M1: USB-serial ASCII protocol parser/formatters
+    comms/wifi_tcp.c              # Wi-Fi TCP server (port 4242, runs alongside USB)
     app/state_machine.c           # M4: pure-C game state machine
 )
 
@@ -77,12 +78,23 @@ target_include_directories(ms_03_team_49 PRIVATE
 
 target_link_libraries(ms_03_team_49
     pico_stdlib
-    pico_cyw43_arch_none
+    pico_cyw43_arch_lwip_threadsafe_background
     hardware_pwm
     hardware_adc
     hardware_i2c
     hardware_clocks
 )
+
+target_compile_definitions(ms_03_team_49 PRIVATE
+    MS03_WIFI_TCP=1
+)
+
+if(DEFINED WIFI_SSID AND NOT "${WIFI_SSID}" STREQUAL "")
+    target_compile_definitions(ms_03_team_49 PRIVATE
+        WIFI_SSID="${WIFI_SSID}"
+        WIFI_PASSWORD="${WIFI_PASSWORD}"
+    )
+endif()
 
 if(USE_FREERTOS)
     # Single-core FreeRTOS to match CSEN701 Tutorial 7 theory

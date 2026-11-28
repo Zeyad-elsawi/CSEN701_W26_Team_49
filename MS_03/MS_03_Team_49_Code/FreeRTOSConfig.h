@@ -84,7 +84,8 @@ extern unsigned long rtos_runtime_counter_us( void );
 #define INCLUDE_vTaskDelay                      1
 #define INCLUDE_uxTaskGetStackHighWaterMark     1   /* stack justification */
 #define INCLUDE_xTaskGetSchedulerState          1   /* RTOS-aware delays in drivers/ */
-#define INCLUDE_xTimerPendFunctionCall          0
+#define INCLUDE_xTimerPendFunctionCall          1   /* required by RP2350 port xEventGroupSetBitsFromISR */
+#define INCLUDE_xEventGroupSetBitFromISR        1
 
 /* Remaining port defaults (Pico interop, RP2350 interrupt priorities, ...) */
 #include "FreeRTOSConfig_examples_common.h"

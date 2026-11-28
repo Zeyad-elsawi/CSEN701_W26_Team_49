@@ -255,7 +255,9 @@ class VisionTracker:
         corners, ids, _ = self._detector.detectMarkers(frame)  # once per frame
         self._last_det = (corners, ids)
         H = self._live_homography(corners, ids)
-        if H is None:
+        if H is not None:
+            self._H = H  # auto-calibrated live from 4 corners; keep as fallback if a corner is later occluded
+        else:
             H = self._H
         raw = self._detect_car(corners, ids, H) if H is not None else None
 

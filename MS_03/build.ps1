@@ -1,5 +1,7 @@
 param(
-    [switch]$Clean
+    [switch]$Clean,
+    [string]$WifiSsid = "",
+    [string]$WifiPassword = ""
 )
 
 $env:PICO_SDK_PATH = "C:/VSARM/sdk/pico/pico-sdk"
@@ -27,9 +29,18 @@ if (-not $needConfigure) {
     }
 }
 
+if ($WifiSsid -ne "") {
+    $needConfigure = $true
+}
+
 if ($needConfigure) {
     Write-Host "Configuring MS_03_Team_49 with CMake..." -ForegroundColor Cyan
-    cmake -B $buildDir -S $srcDir -GNinja
+    $cmakeArgs = @("-B", $buildDir, "-S", $srcDir, "-GNinja")
+    if ($WifiSsid -ne "") {
+        $cmakeArgs += "-DWIFI_SSID=$WifiSsid"
+        $cmakeArgs += "-DWIFI_PASSWORD=$WifiPassword"
+    }
+    cmake @cmakeArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Host "CMake configure FAILED!" -ForegroundColor Red
         exit 1

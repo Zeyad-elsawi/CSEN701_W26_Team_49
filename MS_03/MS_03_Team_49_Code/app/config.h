@@ -46,6 +46,21 @@
 #define PIVOT_90_DEG_MS         400u
 #define DRIVE_SPEED_PWM         180u
 
+/* --- Wi-Fi TCP Bridge (Pico 2 W <-> Laptop Flask/AI over Wi-Fi) ---
+ * Exact iOS UTF-8 SSID bytes verified on hotspot (or override via -DWIFI_SSID=...).
+ * USB-Serial (COM5) also remains active at the same time as a wired fallback.
+ */
+#ifndef WIFI_SSID
+#define WIFI_SSID               "Zyad\xe2\x80\x99" "s iPhone"  /* exact iOS UTF-8 bytes */
+#endif
+#ifndef WIFI_PASSWORD
+#define WIFI_PASSWORD           "zzzzzzzz"
+#endif
+#ifndef WIFI_TCP_PORT
+#define WIFI_TCP_PORT           4242u
+#endif
+#define WIFI_CONNECT_TIMEOUT_MS 15000u
+
 /* --- FreeRTOS Task Priorities (Tutorial 7: larger number = higher priority) --- */
 #define PRIO_MOTOR_TASK         6u
 #define PRIO_SENSOR_TASK        5u

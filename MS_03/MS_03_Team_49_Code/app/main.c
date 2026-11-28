@@ -7,6 +7,9 @@
 #include "config.h"
 #include "sm_types.h"
 #include "protocol.h"
+#ifdef MS03_WIFI_TCP
+#include "wifi_tcp.h"
+#endif
 
 /* Reused HAL Drivers from MS_02 (located in drivers/) */
 #include "button_driver.h"
@@ -72,12 +75,31 @@ static void startup_failed(const char *what)
     }
 }
 
-/* One-shot: wireless chip init must happen once the scheduler runs. */
+/* One-shot: wireless chip & Wi-Fi TCP init must happen once the scheduler runs. */
 static void boot_task(void *arg)
 {
     (void) arg;
     if (cyw43_arch_init() == 0) {
         cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, true);   /* "alive" LED */
+#ifdef MS03_WIFI_TCP
+        display_msg_t msg;
+        snprintf(msg.row0, sizeof(msg.row0), "WiFi Connecting");
+        snprintf(msg.row1, sizeof(msg.row1), "Team 49 - MS_03");
+        rtos_display_post(&msg);
+        rtos_debug_printf("[WIFI] Connecting...");
+        if (wifi_tcp_init(WIFI_SSID, WIFI_PASSWORD, WIFI_TCP_PORT, WIFI_CONNECT_TIMEOUT_MS)) {
+            snprintf(msg.row0, sizeof(msg.row0), "%s", wifi_tcp_ip_str());
+            snprintf(msg.row1, sizeof(msg.row1), "Port %u Ready", (unsigned)WIFI_TCP_PORT);
+            rtos_display_post(&msg);
+            rtos_debug_printf("[WIFI] Connected! IP=%s Port=%u",
+                              wifi_tcp_ip_str(), (unsigned)WIFI_TCP_PORT);
+        } else {
+            snprintf(msg.row0, sizeof(msg.row0), "%s", wifi_tcp_ip_str());
+            snprintf(msg.row1, sizeof(msg.row1), "USB Mode Ready");
+            rtos_display_post(&msg);
+            rtos_debug_printf("[WIFI] %s -> USB fallback active", wifi_tcp_ip_str());
+        }
+#endif
     } else {
         rtos_debug_printf("[MS_03] cyw43_arch_init failed (onboard LED only)");
     }
@@ -106,7 +128,7 @@ int main(void)
     ok &= xTaskCreate(feedback_task,   TASK_NAME_FEEDBACK,   STACK_FEEDBACK_TASK,   NULL, PRIO_FEEDBACK_TASK,   NULL) == pdPASS;
     ok &= xTaskCreate(display_task,    TASK_NAME_DISPLAY,    STACK_DISPLAY_TASK,    NULL, PRIO_DISPLAY_TASK,    NULL) == pdPASS;
 
-    ok &= xTaskCreate(boot_task, "boot", 512, NULL, PRIO_SUPERVISOR_TASK, NULL) == pdPASS;
+    ok &= xTaskCreate(boot_task, "boot", 1024, NULL, PRIO_SUPERVISOR_TASK, NULL) == pdPASS;
     ok &= rtos_stats_task_create();
     if (!ok) {
         startup_failed("xTaskCreate (not enough heap?)");
