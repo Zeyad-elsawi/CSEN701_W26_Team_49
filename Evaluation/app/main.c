@@ -385,21 +385,11 @@ int main(void)
 
     rgb_led_set_color(g_orb_active ? RGB_COLOR_GREEN : RGB_COLOR_RED);
 
-    /* Connect to Wi-Fi TCP server (non-fatal: USB-Serial always remains active) */
+    /* Start non-blocking Wi-Fi TCP server (auto-retries every 5 s; USB stays active) */
     if (cyw43_ok) {
-        lcd_show("WiFi Connecting", WIFI_SSID);
-        printf("# [WIFI] Connecting to \"%s\"...\n", WIFI_SSID);
-        fflush(stdout);
-        if (wifi_tcp_init(WIFI_SSID, WIFI_PASSWORD, WIFI_TCP_PORT, WIFI_CONNECT_TIMEOUT_MS)) {
-            char row1[17];
-            snprintf(row1, sizeof(row1), "Port %u Ready", (unsigned)WIFI_TCP_PORT);
-            lcd_show(wifi_tcp_ip_str(), row1);
-            printf("# [WIFI] Connected! IP=%s Port=%u\n",
-                   wifi_tcp_ip_str(), (unsigned)WIFI_TCP_PORT);
-        } else {
-            lcd_show(wifi_tcp_ip_str(), "USB Mode Ready");
-            printf("# [WIFI] %s -> USB-Serial fallback active.\n", wifi_tcp_ip_str());
-        }
+        (void)wifi_tcp_start_async(WIFI_SSID, WIFI_PASSWORD, WIFI_TCP_PORT);
+        lcd_show("WiFi Searching..", "USB Mode Ready");
+        printf("# [WIFI] Auto-connect started (retries every 5 s)\n");
     } else {
         lcd_show("Team 49 - Eval", "USB Mode Ready");
     }
@@ -409,6 +399,7 @@ int main(void)
     size_t rx_len = 0u;
     char wifi_line[PROTOCOL_MAX_LINE_LEN];
     uint32_t last_tick_ms = now_ms();
+    uint32_t last_wifi_poll_ms = last_tick_ms;
 
     while (true) {
         /* 1a. Non-blocking USB-Serial RX */
@@ -435,6 +426,19 @@ int main(void)
 
         /* 2. 10 ms cooperative tick for sensors, motion & timers */
         uint32_t t = now_ms();
+        if ((t - last_wifi_poll_ms) >= 500u) {
+            last_wifi_poll_ms = t;
+            if (cyw43_ok && wifi_tcp_poll(t)) {
+                char row1[17];
+                snprintf(row1, sizeof(row1), "Port %u Ready", (unsigned)WIFI_TCP_PORT);
+                if (g_state == SM_KEYPAD_LOCKED) {
+                    lcd_show(wifi_tcp_ip_str(), row1);
+                }
+                printf("# [WIFI] Connected! IP=%s Port=%u\n",
+                       wifi_tcp_ip_str(), (unsigned)WIFI_TCP_PORT);
+                fflush(stdout);
+            }
+        }
         if ((t - last_tick_ms) < 10u) {
             sleep_ms(1);
             continue;
