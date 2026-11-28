@@ -16,6 +16,7 @@ import copy
 import os
 import queue
 import re
+import socket
 import sys
 import threading
 import time
@@ -62,13 +63,14 @@ def load_maze_config() -> dict:
             "start": [rows - 1, 0, 0], "end": [0, cols - 1]}
 
 
-def make_tracker(no_vision: bool, fallback_provider):
+def make_tracker(no_vision: bool, fallback_provider, camera_index: int = 0):
     """Return (tracker, source). Falls back to FollowTracker if M2 isn't ready."""
     if not no_vision:
         try:
             from laptop_vision.vision_tracker import VisionTracker
             cfg = load_maze_config()
-            tracker = VisionTracker(maze_rows=cfg["rows"], maze_cols=cfg["cols"])
+            tracker = VisionTracker(camera_index=camera_index,
+                                    maze_rows=cfg["rows"], maze_cols=cfg["cols"])
             tracker.start()
             return tracker, "camera"
         except NotImplementedError:
@@ -355,6 +357,7 @@ class SerialBridge(BaseBridge):
                     self._last_rx = time.monotonic()
                     self._update(link="connected")
                     print(f"[bridge] opened {self.port} @ {self.baud}")
+                    self._write("RESET")  # sync Pico to KEYPAD_LOCKED on fresh connect
                     warned = False
                     buf = b""
                 except (serial.SerialException, OSError) as exc:
@@ -409,6 +412,103 @@ class SerialBridge(BaseBridge):
         self._close()
 
 
+class TcpBridge(BaseBridge):
+    """Wi-Fi TCP transport (laptop <-> Pico 2 W on port 4242, exact same Contract A)."""
+    mode = "real"
+
+    def __init__(self, host: str, tcp_port: int = 4242, **kw) -> None:
+        super().__init__(**kw)
+        self.host = host
+        self.tcp_port = tcp_port
+        self._sock: Optional[socket.socket] = None
+        self._last_rx = 0.0
+
+    def start(self) -> None:
+        super().start()
+        threading.Thread(target=self._reader_loop, daemon=True).start()
+        threading.Thread(target=self._heartbeat_loop, daemon=True).start()
+
+    def _close(self) -> None:
+        s, self._sock = self._sock, None
+        if s is not None:
+            try:
+                s.close()
+            except Exception:
+                pass
+        self._update(link="disconnected")
+
+    def _reader_loop(self) -> None:
+        buf = b""
+        warned = False
+        while self._running:
+            if self._sock is None:
+                try:
+                    s = socket.create_connection((self.host, self.tcp_port), timeout=2.0)
+                    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    s.settimeout(0.2)
+                    self._sock = s
+                    self._last_rx = time.monotonic()
+                    self._update(link="connected")
+                    print(f"[bridge] connected via Wi-Fi to {self.host}:{self.tcp_port}")
+                    self._write("RESET")  # sync Pico to KEYPAD_LOCKED on fresh connect
+                    warned = False
+                    buf = b""
+                except OSError as exc:
+                    self._update(link="disconnected")
+                    if not warned:
+                        print(f"[bridge] waiting for Pico Wi-Fi at "
+                              f"{self.host}:{self.tcp_port} ({exc})")
+                        warned = True
+                    time.sleep(1.0)
+                    continue
+            try:
+                data = self._sock.recv(256)
+            except socket.timeout:
+                continue
+            except OSError:
+                print("[bridge] Wi-Fi TCP link lost, retrying...")
+                self._close()
+                continue
+            if not data:
+                print("[bridge] Pico closed Wi-Fi TCP link, retrying...")
+                self._close()
+                continue
+            buf += data
+            if len(buf) > 1024 and b"\n" not in buf:
+                buf = b""
+            while b"\n" in buf:
+                raw, buf = buf.split(b"\n", 1)
+                self._last_rx = time.monotonic()
+                self._update(link="connected")
+                self.handle_line(raw.decode("ascii", "replace"))
+
+    def _heartbeat_loop(self) -> None:
+        while self._running:
+            time.sleep(PING_PERIOD_S)
+            if self._sock is None:
+                continue
+            self._write("PING")
+            if time.monotonic() - self._last_rx > PONG_TIMEOUT_S:
+                self._update(link="disconnected")
+                self._close()
+
+    def _write(self, line: str) -> bool:
+        s = self._sock
+        if s is None:
+            return False
+        try:
+            with self._tx_lock:
+                s.sendall((line + "\n").encode("ascii"))
+            return True
+        except OSError:
+            self._close()
+            return False
+
+    def stop(self) -> None:
+        super().stop()
+        self._close()
+
+
 class MockBridge(BaseBridge):
     mode = "mock"
 
@@ -425,14 +525,21 @@ class MockBridge(BaseBridge):
         return True
 
 
-def build_bridge(mock: bool, port: str, baud: int, no_vision: bool) -> BaseBridge:
+def build_bridge(mock: bool, port: str, baud: int, no_vision: bool,
+                 camera_index: int = 0,
+                 host: Optional[str] = None,
+                 tcp_port: int = 4242) -> BaseBridge:
     if mock:
         return MockBridge()
     holder: dict = {}
     tracker, source = make_tracker(
         no_vision,
         lambda: (lambda s: (s["row"], s["col"]))(holder["b"].snapshot()),
+        camera_index=camera_index,
     )
-    bridge = SerialBridge(port, baud, tracker=tracker, vision_source=source)
+    if host:
+        bridge: BaseBridge = TcpBridge(host, tcp_port, tracker=tracker, vision_source=source)
+    else:
+        bridge = SerialBridge(port, baud, tracker=tracker, vision_source=source)
     holder["b"] = bridge
     return bridge

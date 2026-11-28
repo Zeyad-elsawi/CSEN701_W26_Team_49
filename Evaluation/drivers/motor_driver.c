@@ -16,6 +16,8 @@ static void init_pwm_pin(uint pwm_pin, float freq_hz)
      * Compute DIV dynamically from system clock for target freq_hz and TOP = 255.
      */
     float div = (float)clock_get_hz(clk_sys) / (freq_hz * (float)(MOTOR_SPEED_MAX + 1u));
+    if (div < 1.0f)      { div = 1.0f; }
+    if (div > 255.9375f) { div = 255.9375f; }
 
     pwm_set_wrap(slice, MOTOR_SPEED_MAX);
     pwm_set_clkdiv(slice, div);
@@ -26,15 +28,14 @@ static void init_pwm_pin(uint pwm_pin, float freq_hz)
 void motor_init(void)
 {
     /*
-     * Configure IN1..IN4 (GP2, GP3, GP4, GP5) as 1 kHz PWM channels (Slices 1 & 2).
-     * Why? Because when only IN1..IN4 are wired to the Pico (with ENA/ENB jumpers ON),
-     * driving the active direction pin with PWM varies motor speed directly on GP2..GP5!
+     * Configure IN1..IN4 (GP2, GP3, GP4, GP5) as 2.5 kHz PWM channels (DIV=234.4 @ 150 MHz).
+     * (1 kHz overflows the 8.4-bit RP2350 PWM divider max of 255.9375.)
      * Also configure ENA/ENB (GP10, GP11) at 20 kHz PWM in case ENA/ENB are wired too.
      */
-    init_pwm_pin(MOTOR_LEFT_DIR_PIN1,  1000.0f);
-    init_pwm_pin(MOTOR_LEFT_DIR_PIN2,  1000.0f);
-    init_pwm_pin(MOTOR_RIGHT_DIR_PIN1, 1000.0f);
-    init_pwm_pin(MOTOR_RIGHT_DIR_PIN2, 1000.0f);
+    init_pwm_pin(MOTOR_LEFT_DIR_PIN1,  2500.0f);
+    init_pwm_pin(MOTOR_LEFT_DIR_PIN2,  2500.0f);
+    init_pwm_pin(MOTOR_RIGHT_DIR_PIN1, 2500.0f);
+    init_pwm_pin(MOTOR_RIGHT_DIR_PIN2, 2500.0f);
 
     init_pwm_pin(MOTOR_LEFT_PWM_PIN,   20000.0f);
     init_pwm_pin(MOTOR_RIGHT_PWM_PIN,  20000.0f);

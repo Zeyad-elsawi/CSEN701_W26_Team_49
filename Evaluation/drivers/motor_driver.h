@@ -35,18 +35,18 @@
  * Verified on the car: with this mapping TURN LEFT pivots left.
  */
 
-/* Left Motor (Motor A) Pins */
+/* Left Motor Pins: GP5 (fwd) + GP4 (rev) */
 #ifndef MOTOR_LEFT_PWM_PIN
 #define MOTOR_LEFT_PWM_PIN   10  /* ENA: GP10 (PWM Slice 5A) */
 #endif
 #ifndef MOTOR_LEFT_DIR_PIN1
-#define MOTOR_LEFT_DIR_PIN1  4   /* forward input: GP4 */
+#define MOTOR_LEFT_DIR_PIN1  5   /* forward input: GP5 */
 #endif
 #ifndef MOTOR_LEFT_DIR_PIN2
-#define MOTOR_LEFT_DIR_PIN2  3   /* reverse input: GP3 */
+#define MOTOR_LEFT_DIR_PIN2  4   /* reverse input: GP4 */
 #endif
 
-/* Right Motor (Motor B) Pins */
+/* Right Motor Pins: GP2 (fwd) + GP3 (rev) */
 #ifndef MOTOR_RIGHT_PWM_PIN
 #define MOTOR_RIGHT_PWM_PIN  11  /* ENB: GP11 (PWM Slice 5B) */
 #endif
@@ -54,7 +54,7 @@
 #define MOTOR_RIGHT_DIR_PIN1 2   /* forward input: GP2 */
 #endif
 #ifndef MOTOR_RIGHT_DIR_PIN2
-#define MOTOR_RIGHT_DIR_PIN2 5   /* reverse input: GP5 */
+#define MOTOR_RIGHT_DIR_PIN2 3   /* reverse input: GP3 */
 #endif
 
 #define MOTOR_SPEED_MAX      255u

@@ -283,10 +283,18 @@ def open_camera(camera_index: int):
 
 
 def _warm_up(cap, n: int = WARMUP_FRAMES):
-    """Discard the first frames (auto-exposure makes them dark) and return the last."""
+    """Wait for the camera to start streaming real (non-black) frames."""
+    import time as _time
     ok, frame = False, None
-    for _ in range(n):
+    deadline = _time.monotonic() + 2.5
+    count = 0
+    while _time.monotonic() < deadline:
         ok, frame = cap.read()
+        if ok and frame is not None:
+            count += 1
+            if count >= n and float(frame.mean()) > 2.0:
+                return True, frame
+        _time.sleep(0.05)
     return ok, frame
 
 
@@ -311,15 +319,17 @@ def _auto_mode(frame, rows: int, cols: int, source: str,
     while True:
         found = detect_corner_markers(frame, detector)
         display = frame.copy()
+        corners, ids, _ = detector.detectMarkers(frame)
+        if ids is not None:
+            cv2.aruco.drawDetectedMarkers(display, corners, ids)
         if found is not None:
             stable += 1
-            status = f"4/4 found  ({stable}/{STABLE_FRAMES_TO_SAVE})"
+            pts = order_corners([found[mid] for mid in sorted(found)])
+            cv2.polylines(display, [pts.astype(np.int32)], True, (0, 255, 0), 2)
+            status = f"4/4 corners found  ({stable}/{STABLE_FRAMES_TO_SAVE})"
             color = (0, 180, 0) if stable >= STABLE_FRAMES_TO_SAVE else (0, 200, 255)
         else:
             stable = 0
-            corners, ids, _ = detector.detectMarkers(frame)
-            if ids is not None:
-                cv2.aruco.drawDetectedMarkers(display, corners, ids)
             status = "looking for corner markers IDs 1-4 ..."
             color = (0, 0, 255)
         cv2.putText(display, status, (10, 30), cv2.FONT_HERSHEY_SIMPLEX,

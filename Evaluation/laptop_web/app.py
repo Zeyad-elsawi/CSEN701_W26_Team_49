@@ -146,18 +146,27 @@ def create_app(bridge: BaseBridge) -> Flask:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Logic Grid Car web UI")
     ap.add_argument("--mock", action="store_true", help="simulated Pico + camera")
-    ap.add_argument("--port", default="COM5", help="Pico serial port")
+    ap.add_argument("--host", default=None,
+                    help="Pico 2 W Wi-Fi IP address (uses TCP instead of USB serial)")
+    ap.add_argument("--tcp-port", type=int, default=4242,
+                    help="Pico 2 W TCP port (default 4242)")
+    ap.add_argument("--port", default="COM5", help="Pico USB serial port (if --host not set)")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--no-vision", action="store_true",
                     help="do not use the camera tracker (fallback tracker)")
+    ap.add_argument("--camera", type=int, default=0,
+                    help="webcam index (0=laptop built-in, 1=external USB cam)")
     ap.add_argument("--http-port", type=int, default=5000)
     args = ap.parse_args()
 
-    bridge = build_bridge(args.mock, args.port, args.baud, args.no_vision)
+    bridge = build_bridge(args.mock, args.port, args.baud, args.no_vision,
+                          camera_index=args.camera,
+                          host=args.host, tcp_port=args.tcp_port)
     bridge.start()
     app = create_app(bridge)
+    target = "MOCK" if args.mock else (f"wifi://{args.host}:{args.tcp_port}" if args.host else args.port)
     print(f"[web] http://127.0.0.1:{args.http_port}  "
-          f"({'MOCK' if args.mock else args.port}, vision={bridge.vision_source})")
+          f"({target}, vision={bridge.vision_source})")
     try:
         app.run(host="127.0.0.1", port=args.http_port, threaded=True,
                 use_reloader=False)
