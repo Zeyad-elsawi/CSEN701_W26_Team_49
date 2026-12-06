@@ -11,12 +11,19 @@
 
 #include "protocol.h"
 
-#define RX_QUEUE_DEPTH  16u
+#define RX_QUEUE_DEPTH       16u
+#define WIFI_RETRY_PERIOD_MS 5000u
 
 static struct tcp_pcb *g_listen_pcb = NULL;
 static struct tcp_pcb *g_client_pcb = NULL;
 
-static char     g_ip_str[20] = "NO WIFI";
+static char     g_ssid[64] = "";
+static char     g_pass[64] = "";
+static bool     g_enabled  = false;
+static bool     g_wifi_up  = false;
+static uint32_t g_last_attempt_ms = 0u;
+static char     g_ip_str[20] = "WIFI SEARCH...";
+
 static char     g_rx_partial[PROTOCOL_MAX_LINE_LEN];
 static size_t   g_rx_partial_len = 0u;
 
@@ -60,7 +67,6 @@ static void on_client_err(void *arg, err_t err)
 {
     (void)err;
     struct tcp_pcb *pcb = (struct tcp_pcb *)arg;
-    /* lwIP has already freed pcb when err callback fires */
     if (g_client_pcb == pcb) {
         g_client_pcb = NULL;
         g_rx_partial_len = 0u;
@@ -71,7 +77,6 @@ static err_t on_client_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err
 {
     (void)arg;
     if (p == NULL) {
-        /* Peer closed TCP connection cleanly */
         close_client_locked(tpcb);
         return ERR_OK;
     }
@@ -95,7 +100,7 @@ static err_t on_client_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err
             } else if (g_rx_partial_len < PROTOCOL_MAX_LINE_LEN - 1u) {
                 g_rx_partial[g_rx_partial_len++] = ch;
             } else {
-                g_rx_partial_len = 0u; /* overlong line guard */
+                g_rx_partial_len = 0u;
             }
         }
     }
@@ -112,7 +117,6 @@ static err_t on_client_accept(void *arg, struct tcp_pcb *newpcb, err_t err)
         return ERR_VAL;
     }
 
-    /* Replace any previous client so laptop reconnects always succeed immediately */
     if (g_client_pcb != NULL) {
         close_client_locked(g_client_pcb);
     }
@@ -126,57 +130,93 @@ static err_t on_client_accept(void *arg, struct tcp_pcb *newpcb, err_t err)
     return ERR_OK;
 }
 
-bool wifi_tcp_init(const char *ssid, const char *password,
-                   uint16_t tcp_port, uint32_t timeout_ms)
+static void start_connect_attempt(uint32_t now_ms)
+{
+    g_last_attempt_ms = now_ms;
+    uint32_t auth = (g_pass[0] != '\0') ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN;
+    (void)cyw43_arch_wifi_connect_async(g_ssid, g_pass, auth);
+}
+
+bool wifi_tcp_start_async(const char *ssid, const char *password, uint16_t tcp_port)
 {
     if (ssid == NULL || ssid[0] == '\0' || strcmp(ssid, "YOUR_HOTSPOT_NAME") == 0) {
         snprintf(g_ip_str, sizeof(g_ip_str), "SET WIFI SSID");
+        g_enabled = false;
         return false;
     }
+
+    snprintf(g_ssid, sizeof(g_ssid), "%s", ssid);
+    snprintf(g_pass, sizeof(g_pass), "%s", (password != NULL) ? password : "");
 
     cyw43_arch_enable_sta_mode();
     /* Disable CYW43 Wi-Fi power-save so incoming ARP / TCP SYN packets are never dropped */
     cyw43_wifi_pm(&cyw43_state, cyw43_pm_value(CYW43_NO_POWERSAVE_MODE, 20, 1, 1, 1));
 
-    int rc = cyw43_arch_wifi_connect_timeout_ms(
-        ssid,
-        (password != NULL) ? password : "",
-        (password != NULL && password[0] != '\0') ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN,
-        timeout_ms
-    );
-    if (rc != 0) {
-        snprintf(g_ip_str, sizeof(g_ip_str), "WIFI ERR %d", rc);
-        return false;
-    }
-
+    /* Bind TCP listener once (lwIP IP_ANY_TYPE stays valid across Wi-Fi reconnects) */
     cyw43_arch_lwip_begin();
-    const ip4_addr_t *ip = netif_ip4_addr(netif_default);
-    if (ip != NULL && !ip4_addr_isany_val(*ip)) {
-        snprintf(g_ip_str, sizeof(g_ip_str), "%s", ip4addr_ntoa(ip));
-    } else {
-        snprintf(g_ip_str, sizeof(g_ip_str), "NO IP");
-    }
-
-    struct tcp_pcb *pcb = tcp_new_ip_type(IPADDR_TYPE_ANY);
-    if (pcb == NULL) {
-        cyw43_arch_lwip_end();
-        return false;
-    }
-    if (tcp_bind(pcb, IP_ANY_TYPE, tcp_port) != ERR_OK) {
-        tcp_close(pcb);
-        cyw43_arch_lwip_end();
-        return false;
-    }
-    g_listen_pcb = tcp_listen_with_backlog(pcb, 2);
     if (g_listen_pcb == NULL) {
-        tcp_close(pcb);
-        cyw43_arch_lwip_end();
-        return false;
+        struct tcp_pcb *pcb = tcp_new_ip_type(IPADDR_TYPE_ANY);
+        if (pcb != NULL) {
+            if (tcp_bind(pcb, IP_ANY_TYPE, tcp_port) == ERR_OK) {
+                g_listen_pcb = tcp_listen_with_backlog(pcb, 2);
+                if (g_listen_pcb != NULL) {
+                    tcp_accept(g_listen_pcb, on_client_accept);
+                } else {
+                    tcp_close(pcb);
+                }
+            } else {
+                tcp_close(pcb);
+            }
+        }
     }
-    tcp_accept(g_listen_pcb, on_client_accept);
     cyw43_arch_lwip_end();
 
-    return true;
+    g_enabled = (g_listen_pcb != NULL);
+    g_wifi_up = false;
+    snprintf(g_ip_str, sizeof(g_ip_str), "WIFI SEARCH...");
+    if (g_enabled) {
+        start_connect_attempt(0u);
+    }
+    return g_enabled;
+}
+
+bool wifi_tcp_poll(uint32_t now_ms)
+{
+    if (!g_enabled) {
+        return false;
+    }
+
+    int st = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+    if (st == CYW43_LINK_UP) {
+        bool just_connected = !g_wifi_up;
+        cyw43_arch_lwip_begin();
+        const ip4_addr_t *ip = netif_ip4_addr(netif_default);
+        if (ip != NULL && !ip4_addr_isany_val(*ip)) {
+            snprintf(g_ip_str, sizeof(g_ip_str), "%s", ip4addr_ntoa(ip));
+            g_wifi_up = true;
+        }
+        cyw43_arch_lwip_end();
+        return just_connected && g_wifi_up;
+    }
+
+    if (g_wifi_up) {
+        g_wifi_up = false;
+        cyw43_arch_lwip_begin();
+        if (g_client_pcb != NULL) {
+            close_client_locked(g_client_pcb);
+        }
+        cyw43_arch_lwip_end();
+        snprintf(g_ip_str, sizeof(g_ip_str), "WIFI RETRY...");
+    }
+
+    /* Retry every 5 s whenever not actively in the middle of joining/DHCP */
+    if (st != CYW43_LINK_JOIN && st != CYW43_LINK_NOIP) {
+        if ((now_ms - g_last_attempt_ms) >= WIFI_RETRY_PERIOD_MS) {
+            snprintf(g_ip_str, sizeof(g_ip_str), "WIFI RETRY...");
+            start_connect_attempt(now_ms);
+        }
+    }
+    return false;
 }
 
 bool wifi_tcp_pop_line(char *out_buf, size_t buf_size)
@@ -220,6 +260,11 @@ void wifi_tcp_send(const char *line)
 const char *wifi_tcp_ip_str(void)
 {
     return g_ip_str;
+}
+
+bool wifi_tcp_is_up(void)
+{
+    return g_wifi_up;
 }
 
 bool wifi_tcp_client_connected(void)
