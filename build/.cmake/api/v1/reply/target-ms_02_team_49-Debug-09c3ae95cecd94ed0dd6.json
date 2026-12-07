@@ -2395,12 +2395,12 @@
 	"dependencies" : 
 	[
 		{
-			"backtrace" : 13,
-			"id" : "picotoolBuild::@9e89cb6b53d747b62405"
-		},
-		{
 			"backtrace" : 5,
 			"id" : "bs2_default_library::@9e89cb6b53d747b62405"
+		},
+		{
+			"backtrace" : 13,
+			"id" : "picotoolBuild::@9e89cb6b53d747b62405"
 		},
 		{
 			"backtrace" : 16,
@@ -3081,11 +3081,11 @@
 	[
 		{
 			"backtrace" : 18,
-			"id" : "picotool::@9e89cb6b53d747b62405"
+			"id" : "ms_02_team_49::@6890427a1f51a3e7e1df"
 		},
 		{
 			"backtrace" : 18,
-			"id" : "ms_02_team_49::@6890427a1f51a3e7e1df"
+			"id" : "picotool::@9e89cb6b53d747b62405"
 		}
 	],
 	"paths" : 

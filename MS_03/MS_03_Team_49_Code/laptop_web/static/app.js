@@ -16,6 +16,25 @@ let pollTimer = null;
 let carAngle = null;      // cumulative rotation (avoids 270 -> 0 spinning the long way)
 let wheelTimer = null;
 let ledTimers = [];
+let winSpoken = false;
+
+const DIR_VOICE = {
+  up: "Moving forward",
+  down: "Moving backward",
+  left: "Moving left",
+  right: "Moving right",
+};
+
+function speak(text) {
+  if (!("speechSynthesis" in window) || !text) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.05;
+    u.volume = 1.0;
+    window.speechSynthesis.speak(u);
+  } catch (e) { /* ignore if speech API blocked */ }
+}
 
 /* ----------------------------------------------------------------- helpers */
 async function post(url, body) {
@@ -142,6 +161,7 @@ function drive(dir) {
   if (!b || b.disabled) return;
   flashButton(dir);
   wheelAction(dir);
+  if (!st || st.orb !== false) speak(DIR_VOICE[dir]);
   post("/api/move", { dir });
 }
 
@@ -205,6 +225,8 @@ function render(s) {
   const vs = $("vision-src");
   vs.textContent = "vision: " + s.vision_source;
   vs.classList.remove("hidden");
+  const camTab = $("cam-tab");
+  if (camTab) camTab.classList.toggle("hidden", s.vision_source !== "camera");
 
   const gk = `${s.config.rows}x${s.config.cols}`;
   if (gk !== gridKey) { gridKey = gk; buildMaze(s.config); }
@@ -233,6 +255,14 @@ function render(s) {
 
   $("wheel").classList.toggle("moving", !!s.moving);
   if (!wheelTimer || !$("wheel").className.baseVal.match(/turn|throttle|reverse/)) idleWheelScreen();
+
+  const atEnd = s.phase === "won" || s.state_name === "REWARD_SEQUENCE" || s.state_name === "WON";
+  if (atEnd && !winSpoken) {
+    winSpoken = true;
+    speak("You reached the end!");
+  } else if (!atEnd) {
+    winSpoken = false;
+  }
 
   if (s.message_seq !== lastSeq) {
     lastSeq = s.message_seq;

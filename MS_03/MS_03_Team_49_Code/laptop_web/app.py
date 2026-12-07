@@ -15,6 +15,7 @@ import json
 import os
 import queue
 import sys
+import time
 
 _CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _CODE_DIR not in sys.path:
@@ -46,6 +47,36 @@ def create_app(bridge: BaseBridge) -> Flask:
         with open(os.path.join(_HERE, "templates", "index.html"),
                   encoding="utf-8") as f:
             return Response(f.read(), mimetype="text/html")
+
+    @app.get("/camera")
+    def camera_page():
+        with open(os.path.join(_HERE, "templates", "camera.html"),
+                  encoding="utf-8") as f:
+            return Response(f.read(), mimetype="text/html")
+
+    @app.get("/video_feed")
+    def video_feed():
+        get_jpeg = getattr(bridge.tracker, "get_preview_jpeg", None)
+        if get_jpeg is None:
+            return Response("Camera vision is not active.", status=503,
+                            mimetype="text/plain")
+
+        def gen():
+            try:
+                while getattr(bridge, "_running", True):
+                    jpg = get_jpeg()
+                    if jpg:
+                        yield (b"--frame\r\n"
+                               b"Content-Type: image/jpeg\r\n\r\n"
+                               + jpg + b"\r\n")
+                    time.sleep(0.10)
+            except GeneratorExit:
+                pass
+
+        return Response(gen(),
+                        mimetype="multipart/x-mixed-replace; boundary=frame",
+                        headers={"Cache-Control": "no-cache",
+                                 "X-Accel-Buffering": "no"})
 
     @app.get("/api/state")
     def api_state():

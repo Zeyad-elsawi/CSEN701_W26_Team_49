@@ -29,6 +29,9 @@ header { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center;
   font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; font-weight: 500; border-radius: 2px; }
 .badge.ok { color: var(--teal); border-color: rgba(0, 210, 190, .45); background: rgba(0, 210, 190, .08); }
 .badge.bad { color: #ff6b6b; border-color: rgba(217, 28, 22, .5); background: rgba(217, 28, 22, .12); }
+.badge-link { text-decoration: none; color: var(--teal); border-color: rgba(0, 210, 190, .55);
+  background: rgba(0, 210, 190, .12); cursor: pointer; transition: background .15s, box-shadow .15s; }
+.badge-link:hover { background: rgba(0, 210, 190, .24); box-shadow: 0 0 12px rgba(0, 210, 190, .3); }
 
 /* ----------------------------------------------------------- layout */
 main { max-width: 1160px; margin: 1.4rem auto; padding: 0 1.2rem; display: grid; gap: 1.2rem; }

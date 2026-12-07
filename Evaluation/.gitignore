@@ -2,3 +2,8 @@
 __pycache__/
 *.pyc
 laptop_vision/calibration.json
+*.stl
+*.3mf
+*.step
+*.stp
+/stls/

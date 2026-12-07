@@ -278,6 +278,8 @@ def open_camera(camera_index: int):
     if not cap.isOpened():
         cap.release()
         return None
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     return cap
 

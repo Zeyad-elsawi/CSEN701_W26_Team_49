@@ -1,0 +1,21 @@
+# ninja log v7
+60	188	8182975283071750	pico-sdk/src/rp2350/boot_stage2/CMakeFiles/picotoolForceReconfigure	8d6b594276dc5252
+60	188	8182975283071750	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2350/boot_stage2/CMakeFiles/picotoolForceReconfigure	8d6b594276dc5252
+98	251	8182975284831605	pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-mkdir	435b49126161d504
+98	251	8182975284831605	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-mkdir	435b49126161d504
+189	324	8182975285601038	pico-sdk/src/rp2350/boot_stage2/picotool/src/picotoolBuild-stamp/picotoolBuild-mkdir	ed37029c23e448ce
+189	324	8182975285601038	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2350/boot_stage2/picotool/src/picotoolBuild-stamp/picotoolBuild-mkdir	ed37029c23e448ce
+252	373	8182975286076149	pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-download	3bb313c47cbd5cc6
+252	373	8182975286076149	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-download	3bb313c47cbd5cc6
+325	446	8182975286827790	pico-sdk/src/rp2350/boot_stage2/picotool/src/picotoolBuild-stamp/picotoolBuild-download	a189286269c39b95
+325	446	8182975286827790	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2350/boot_stage2/picotool/src/picotoolBuild-stamp/picotoolBuild-download	a189286269c39b95
+374	492	8182975287259466	pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-update	4ab5f3d77345ff5b
+374	492	8182975287259466	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-update	4ab5f3d77345ff5b
+447	581	8182975288139421	pico-sdk/src/rp2350/boot_stage2/picotool/src/picotoolBuild-stamp/picotoolBuild-update	c7862903ea53923b
+447	581	8182975288139421	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2350/boot_stage2/picotool/src/picotoolBuild-stamp/picotoolBuild-update	c7862903ea53923b
+493	638	8182975288698536	pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-patch	35bfc9cd99b46c21
+493	638	8182975288698536	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-patch	35bfc9cd99b46c21
+582	716	8182975289512372	pico-sdk/src/rp2350/boot_stage2/picotool/src/picotoolBuild-stamp/picotoolBuild-patch	e113103db1ba2abc
+582	716	8182975289512372	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2350/boot_stage2/picotool/src/picotoolBuild-stamp/picotoolBuild-patch	e113103db1ba2abc
+639	11219	8182975394550611	pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-configure	d343b186f82cf5d1
+639	11219	8182975394550611	C:/Users/Zeyad Elsawi/Desktop/Embedded/build/pico-sdk/src/rp2_common/pico_cyw43_driver/pioasm/src/pioasmBuild-stamp/pioasmBuild-configure	d343b186f82cf5d1

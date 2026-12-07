@@ -100,6 +100,13 @@ class VisionTracker:
         self._read_failures = 0
         self._cam_idx: Optional[int] = None
         self._debug = False
+        self._preview_lock = threading.Lock()
+        self._preview_frame = None
+        self._preview_H: Optional[np.ndarray] = None
+        self._preview_det = (None, None)
+        self._preview_live_cal = False
+        self._preview_jpg: Optional[bytes] = None
+        self._preview_jpg_ts = 0.0
 
     # ------------------------------------------------------------ Contract B
     def start(self) -> None:
@@ -171,6 +178,7 @@ class VisionTracker:
 
     def _open_camera(self) -> None:
         last_err = "no camera indices tried"
+        fallback = None
         for idx in range(self.camera_index, self.camera_index + CAMERA_SCAN):
             cap = _cal.open_camera(idx)
             if cap is None:
@@ -181,6 +189,19 @@ class VisionTracker:
                 cap.release()
                 last_err = f"index {idx} opened but read no frame"
                 continue
+            if float(frame.mean()) <= 2.0 and fallback is None:
+                # Likely an idle virtual camera (e.g. Iriun black frame); keep checking
+                fallback = (idx, cap, frame)
+                continue
+            if fallback is not None:
+                fallback[1].release()
+            self._cap = cap
+            self._cam_idx = idx
+            size = (frame.shape[1], frame.shape[0])
+            print(f"[vision] camera index {idx} opened ({size[0]}x{size[1]})")
+            return
+        if fallback is not None:
+            idx, cap, frame = fallback
             self._cap = cap
             self._cam_idx = idx
             size = (frame.shape[1], frame.shape[0])
@@ -202,6 +223,7 @@ class VisionTracker:
     def _loop(self) -> None:
         while self._running:
             self._step()
+            time.sleep(0.02)  # yield GIL so Flask web UI stays snappy
 
     def _step(self) -> None:
         """Read and process one frame; handle a dead camera safely."""
@@ -254,9 +276,10 @@ class VisionTracker:
         now = time.monotonic()
         corners, ids, _ = self._detector.detectMarkers(frame)  # once per frame
         self._last_det = (corners, ids)
-        H = self._live_homography(corners, ids)
-        if H is not None:
-            self._H = H  # auto-calibrated live from 4 corners; keep as fallback if a corner is later occluded
+        live_H = self._live_homography(corners, ids)
+        if live_H is not None:
+            self._H = live_H  # auto-calibrated live from 4 corners; keep as fallback if a corner is later occluded
+            H = live_H
         else:
             H = self._H
         raw = self._detect_car(corners, ids, H) if H is not None else None
@@ -283,6 +306,12 @@ class VisionTracker:
             else:
                 self._expire_if_lost(now)
             self._state["timestamp"] = now
+
+        with self._preview_lock:
+            self._preview_frame = frame.copy()
+            self._preview_H = H.copy() if H is not None else None
+            self._preview_det = (corners, ids)
+            self._preview_live_cal = live_H is not None
 
         if self._debug:
             self._show_debug(frame, H)
@@ -355,42 +384,142 @@ class VisionTracker:
         if key in (ord("q"), 27):
             self._running = False
 
-    def _annotated(self, vis, H):
+    def get_preview_jpeg(self, quality: int = 65) -> Optional[bytes]:
+        """Return the latest OpenCV annotated frame encoded as JPEG (thread-safe, cached ~12 FPS)."""
+        now = time.monotonic()
+        with self._preview_lock:
+            if self._preview_jpg is not None and (now - self._preview_jpg_ts) < 0.08:
+                return self._preview_jpg
+            if self._preview_frame is None:
+                return None
+            frame = self._preview_frame.copy()
+            H = self._preview_H.copy() if self._preview_H is not None else None
+            det = self._preview_det
+            live_cal = self._preview_live_cal
+        vis = self._annotated(frame, H, det=det, live_cal=live_cal)
+        if vis.shape[1] > 640:
+            scale = 640.0 / vis.shape[1]
+            vis = cv2.resize(vis, (640, int(round(vis.shape[0] * scale))),
+                             interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
+        if not ok:
+            return None
+        jpg = buf.tobytes()
+        with self._preview_lock:
+            self._preview_jpg = jpg
+            self._preview_jpg_ts = now
+        return jpg
+
+    def _annotated(self, vis, H, det=None, live_cal: Optional[bool] = None):
+        if vis.ndim == 2:
+            vis = cv2.cvtColor(vis, cv2.COLOR_GRAY2BGR)
         with self._lock:
             st = dict(self._state)
         if H is not None:
-            w = self.maze_cols * _cal.CELL_PX
-            h = self.maze_rows * _cal.CELL_PX
-            for c in range(self.maze_cols + 1):
-                self._warp_line(H, (c * _cal.CELL_PX, 0),
-                                (c * _cal.CELL_PX, h), vis)
-            for r in range(self.maze_rows + 1):
-                self._warp_line(H, (0, r * _cal.CELL_PX),
-                                (w, r * _cal.CELL_PX), vis)
-        corners, ids = self._last_det
+            try:
+                H_inv = np.linalg.inv(H)
+            except np.linalg.LinAlgError:
+                H_inv = None
+            if H_inv is not None:
+                cell_px = _cal.CELL_PX
+                w = self.maze_cols * cell_px
+                h = self.maze_rows * cell_px
+                # Highlight the currently tracked car cell in translucent green
+                if st["visible"] and st["row"] is not None and st["col"] is not None:
+                    r0, c0 = int(st["row"]), int(st["col"])
+                    quad = np.float32([
+                        [c0 * cell_px, r0 * cell_px],
+                        [(c0 + 1) * cell_px, r0 * cell_px],
+                        [(c0 + 1) * cell_px, (r0 + 1) * cell_px],
+                        [c0 * cell_px, (r0 + 1) * cell_px],
+                    ]).reshape(-1, 1, 2)
+                    img_quad = cv2.perspectiveTransform(quad, H_inv).astype(np.int32)
+                    overlay = vis.copy()
+                    cv2.fillPoly(overlay, [img_quad], (0, 210, 120))
+                    cv2.addWeighted(overlay, 0.28, vis, 0.72, 0, vis)
+                # Draw warped grid lines
+                for c in range(self.maze_cols + 1):
+                    self._warp_line_inv(H_inv, (c * cell_px, 0),
+                                        (c * cell_px, h), vis)
+                for r in range(self.maze_rows + 1):
+                    self._warp_line_inv(H_inv, (0, r * cell_px),
+                                        (w, r * cell_px), vis)
+                # Label every grid cell (r,c) + START / FINISH
+                for r in range(self.maze_rows):
+                    for c in range(self.maze_cols):
+                        cx = (c + 0.5) * cell_px
+                        cy = (r + 0.5) * cell_px
+                        pt = cv2.perspectiveTransform(
+                            np.float32([[[cx, cy]]]), H_inv)[0][0]
+                        label = f"r{r}c{c}"
+                        if r == self.maze_rows - 1 and c == 0:
+                            label += " START"
+                        elif r == 0 and c == self.maze_cols - 1:
+                            label += " END"
+                        tx, ty = int(pt[0]) - 22, int(pt[1]) + 5
+                        cv2.putText(vis, label, (tx, ty),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.45,
+                                    (0, 0, 0), 3, cv2.LINE_AA)
+                        cv2.putText(vis, label, (tx, ty),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.45,
+                                    (190, 210, 0), 1, cv2.LINE_AA)
+        corners, ids = det if det is not None else self._last_det
+        detected_ids: list[int] = []
         if ids is not None:
             cv2.aruco.drawDetectedMarkers(vis, corners, ids)
+            for i, mid in enumerate(ids.flatten()):
+                mid_i = int(mid)
+                detected_ids.append(mid_i)
+                if mid_i == self.car_marker_id:
+                    pts = corners[i].reshape(4, 2).astype(np.float32)
+                    center = pts.mean(axis=0)
+                    front = (pts[0] + pts[1]) / 2.0
+                    cv2.polylines(vis, [pts.astype(np.int32)], True,
+                                  (0, 255, 0), 3, cv2.LINE_AA)
+                    cv2.arrowedLine(
+                        vis,
+                        (int(center[0]), int(center[1])),
+                        (int(front[0]), int(front[1])),
+                        (0, 255, 0), 3, tipLength=0.35,
+                    )
+        # Top HUD bar
+        hud = vis.copy()
+        cv2.rectangle(hud, (0, 0), (vis.shape[1], 56), (12, 14, 16), -1)
+        cv2.addWeighted(hud, 0.72, vis, 0.28, 0, vis)
         if st["visible"] and st["row"] is not None:
-            text = (f"cell r{st['row']} c{st['col']}  "
-                    f"head {st['heading_deg']:.0f}deg")
-            color = (0, 200, 0)
+            text = (f"CAR: cell r{st['row']} c{st['col']}  "
+                    f"head {st['heading_deg']:.0f} deg")
+            color = (0, 230, 120)
         else:
-            text = "car NOT VISIBLE"
-            color = (0, 0, 255)
-        cv2.putText(vis, text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.8, color, 2, cv2.LINE_AA)
+            text = "CAR: NOT VISIBLE (need marker ID 0 inside grid)"
+            color = (60, 80, 255)
+        cv2.putText(vis, text, (10, 24), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.62, color, 2, cv2.LINE_AA)
+        cal_txt = ("CALIB: LIVE 4-CORNERS" if live_cal
+                   else ("CALIB: SAVED" if H is not None else "NO CALIBRATION"))
+        cal_col = ((190, 210, 0) if live_cal
+                   else ((0, 200, 255) if H is not None else (60, 80, 255)))
+        id_txt = "IDs: " + (", ".join(str(x) for x in sorted(set(detected_ids)))
+                            if detected_ids else "none")
+        cv2.putText(vis, f"{cal_txt}   |   {id_txt}", (10, 47),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.50, cal_col, 1, cv2.LINE_AA)
         return vis
 
     @staticmethod
-    def _warp_line(H, p0, p1, vis) -> None:
+    def _warp_line_inv(H_inv, p0, p1, vis) -> None:
         pts = np.float32([p0, p1]).reshape(-1, 1, 2)
-        try:
-            img_pts = cv2.perspectiveTransform(pts, np.linalg.inv(H))
-        except np.linalg.LinAlgError:
-            return
+        img_pts = cv2.perspectiveTransform(pts, H_inv)
         a = tuple(int(v) for v in img_pts[0][0])
         b = tuple(int(v) for v in img_pts[1][0])
-        cv2.line(vis, a, b, (255, 180, 0), 1)
+        cv2.line(vis, a, b, (190, 210, 0), 2, cv2.LINE_AA)
+
+    @staticmethod
+    def _warp_line(H, p0, p1, vis) -> None:
+        try:
+            H_inv = np.linalg.inv(H)
+        except np.linalg.LinAlgError:
+            return
+        VisionTracker._warp_line_inv(H_inv, p0, p1, vis)
 
     # ------------------------------------------------------------- self-test
     def run_selftest(self) -> int:

@@ -43,15 +43,15 @@
 #define MOTOR_LEFT_DIR_PIN2  4   /* reverse input: GP4 (PWM Slice 2A) */
 #endif
 
-/* Right Motor Pins: GP2 (fwd) + GP3 (rev) — verified on car */
+/* Right Motor Pins: GP3 (fwd) + GP2 (rev) — verified on car */
 #ifndef MOTOR_RIGHT_PWM_PIN
 #define MOTOR_RIGHT_PWM_PIN  11  /* ENB: GP11 (PWM Slice 5B) */
 #endif
 #ifndef MOTOR_RIGHT_DIR_PIN1
-#define MOTOR_RIGHT_DIR_PIN1 2   /* forward input: GP2 (PWM Slice 1A) */
+#define MOTOR_RIGHT_DIR_PIN1 3   /* forward input: GP3 (PWM Slice 1B) */
 #endif
 #ifndef MOTOR_RIGHT_DIR_PIN2
-#define MOTOR_RIGHT_DIR_PIN2 3   /* reverse input: GP3 (PWM Slice 1B) */
+#define MOTOR_RIGHT_DIR_PIN2 2   /* reverse input: GP2 (PWM Slice 1A) */
 #endif
 
 #define MOTOR_SPEED_MAX      255u
