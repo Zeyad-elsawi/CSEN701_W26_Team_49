@@ -57,6 +57,9 @@ static void poll_reset_button(void)
 
 static void poll_orb(void)
 {
+#if ORB_ALWAYS_ON
+    return;
+#else
     switch (cap_touch_sample(CAP_TOUCH_PIN)) {
     case CAP_TOUCH_EVENT_ACTIVATED:
         (void) xEventGroupSetBits(xSysEvents, BIT_ORB_ACTIVE);
@@ -71,6 +74,7 @@ static void poll_orb(void)
     default:
         break;
     }
+#endif
 }
 
 static void poll_limit_switch(void)
@@ -96,12 +100,17 @@ void sensor_task(void *params)
     /* The drivers latched the real orb level in cap_touch_init() (main.c), and
      * cap_touch_sample() only reports changes. Publish that start-up level
      * once so BIT_ORB_ACTIVE and the supervisor agree from the first tick. */
+#if ORB_ALWAYS_ON
+    (void) xEventGroupSetBits(xSysEvents, BIT_ORB_ACTIVE);
+    post_event(EV_ORB_ON);
+#else
     if (cap_touch_get_stable()) {
         (void) xEventGroupSetBits(xSysEvents, BIT_ORB_ACTIVE);
         post_event(EV_ORB_ON);
     } else {
         (void) xEventGroupClearBits(xSysEvents, BIT_ORB_ACTIVE);
     }
+#endif
 
     TickType_t last_wake = xTaskGetTickCount();
 

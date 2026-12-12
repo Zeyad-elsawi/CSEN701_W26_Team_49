@@ -186,11 +186,13 @@ static move_check_t calculate_move(move_dir_t dir, motor_cmd_t *cmd,
         break;
     case MOVE_DIR_LEFT:
         cmd->type = MOTOR_CMD_PIVOT_LEFT;
+        cmd->speed = PIVOT_SPEED_PWM;
         cmd->duration_ms = PIVOT_90_DEG_MS;
         *heading = (car_heading_t)(((unsigned)s_heading + 3u) % 4u);
         break;
     case MOVE_DIR_RIGHT:
         cmd->type = MOTOR_CMD_PIVOT_RIGHT;
+        cmd->speed = PIVOT_SPEED_PWM;
         cmd->duration_ms = PIVOT_90_DEG_MS;
         *heading = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
         break;
@@ -221,7 +223,7 @@ static void reset_game(sm_actions_t *out)
     s_pending_row = s_row;
     s_pending_col = s_col;
     s_pending_heading = s_heading;
-    s_orb_active = false;
+    s_orb_active = (ORB_ALWAYS_ON != 0u);
     s_limit_hit = false;
     s_camera_at_end = false;
     s_reward_retreat = false;
@@ -229,7 +231,7 @@ static void reset_game(sm_actions_t *out)
     set_motor(out, MOTOR_CMD_STOP, 0u);
     out->has_feedback_cmd = true;
     out->feedback_cmd.set_rgb = true;
-    out->feedback_cmd.rgb_color = RGB_COLOR_RED;
+    out->feedback_cmd.rgb_color = s_orb_active ? RGB_COLOR_GREEN : RGB_COLOR_RED;
     out->feedback_cmd.set_buzzer = true;
     out->feedback_cmd.buzzer_on = false;
     out->feedback_cmd.set_electromagnet = true;
@@ -240,6 +242,11 @@ static void reset_game(sm_actions_t *out)
     out->desync_timer = SM_TIMER_STOP;
     out->servo_timer = SM_TIMER_STOP;
     show_message(out, "Team 49 - MS_03", "Enter Code");
+    if (s_orb_active) {
+        char line[SM_TX_LINE_MAX_LEN];
+        (void)protocol_fmt_auth(line, sizeof(line), true);
+        add_tx(out, line);
+    }
     add_state(out);
 }
 
@@ -252,7 +259,7 @@ void sm_init(void)
     s_pending_row = s_row;
     s_pending_col = s_col;
     s_pending_heading = s_heading;
-    s_orb_active = false;
+    s_orb_active = (ORB_ALWAYS_ON != 0u);
     s_limit_hit = false;
     s_camera_at_end = false;
     s_reward_retreat = false;
@@ -298,6 +305,15 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
     }
 
     if (ev->type == EV_ORB_OFF) {
+#if ORB_ALWAYS_ON
+        s_orb_active = true;
+        {
+            char line[SM_TX_LINE_MAX_LEN];
+            (void)protocol_fmt_auth(line, sizeof(line), true);
+            add_tx(out, line);
+        }
+        return;
+#else
         s_orb_active = false;
         if (s_state != SM_REWARD_SEQUENCE && s_state != SM_WON) {
             feedback_rgb(out, RGB_COLOR_RED);
@@ -315,6 +331,7 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             add_tx(out, line);
         }
         return;
+#endif
     }
 
     switch (s_state) {
@@ -325,6 +342,10 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                 s_state = SM_READY;
                 (void)protocol_fmt_key_ok(line, sizeof(line));
                 add_tx(out, line);
+                if (s_orb_active) {
+                    (void)protocol_fmt_auth(line, sizeof(line), true);
+                    add_tx(out, line);
+                }
                 add_position(out);
                 add_state(out);
                 out->has_feedback_cmd = true;
@@ -381,9 +402,19 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             if (cell_in_bounds(ev->data.cell.row, ev->data.cell.col)) {
                 s_camera_at_end = ev->data.cell.row == MAZE_END_ROW &&
                                   ev->data.cell.col == MAZE_END_COL;
+                bool changed = false;
                 if (s_row != ev->data.cell.row || s_col != ev->data.cell.col) {
                     s_row = ev->data.cell.row;
                     s_col = ev->data.cell.col;
+                    changed = true;
+                }
+                if (ev->data.cell.has_heading &&
+                    ev->data.cell.heading <= HEADING_WEST &&
+                    s_heading != ev->data.cell.heading) {
+                    s_heading = ev->data.cell.heading;
+                    changed = true;
+                }
+                if (changed) {
                     add_position(out);
                 }
                 maybe_begin_reward(out);
@@ -472,7 +503,15 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             uint8_t camera_row = ev->data.cell.row;
             uint8_t camera_col = ev->data.cell.col;
             bool synced = camera_row == s_row && camera_col == s_col;
+            bool heading_updated = false;
             s_camera_at_end = camera_row == MAZE_END_ROW && camera_col == MAZE_END_COL;
+
+            if (ev->data.cell.has_heading &&
+                ev->data.cell.heading <= HEADING_WEST &&
+                s_heading != ev->data.cell.heading) {
+                s_heading = ev->data.cell.heading;
+                heading_updated = true;
+            }
 
             if (!synced) {
                 s_row = camera_row;
@@ -483,6 +522,9 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                 add_status(out, VISION_DESYNC);
                 show_message(out, "DESYNC DETECTED", "Pausing 1 second");
             } else {
+                if (heading_updated) {
+                    add_position(out);
+                }
                 s_state = SM_READY;
                 add_status(out, VISION_SYNCED);
                 show_message(out, "SYNCED", "Ready to move");
@@ -510,6 +552,12 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                    cell_in_bounds(ev->data.cell.row, ev->data.cell.col)) {
             s_camera_at_end = ev->data.cell.row == MAZE_END_ROW &&
                               ev->data.cell.col == MAZE_END_COL;
+            if (ev->data.cell.has_heading &&
+                ev->data.cell.heading <= HEADING_WEST &&
+                s_heading != ev->data.cell.heading) {
+                s_heading = ev->data.cell.heading;
+                add_position(out);
+            }
         } else if (ev->type == EV_TIMER_DESYNC_DONE) {
             s_state = SM_READY;
             add_state(out);

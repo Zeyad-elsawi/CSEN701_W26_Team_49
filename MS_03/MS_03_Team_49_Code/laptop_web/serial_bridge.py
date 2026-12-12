@@ -40,9 +40,18 @@ PONG_TIMEOUT_S = 6.0
 LOST_RESEND_S = 1.0
 STALE_READING_S = 1.0
 FRESH_WAIT_S = 0.5
+POST_STEP_SETTLE_S = 0.25   # wait for physical car + camera debounce after STEP_DONE
+POSE_SYNC_PERIOD_S = 0.40   # throttle live ArUco cell/heading sync while READY
 
 _DIR_TO_CMD = {"up": "U", "down": "D", "left": "L", "right": "R"}
 _BLOCKING_STATES = {"MOVING_STEP"}
+
+
+def _heading_deg_to_idx(deg) -> Optional[int]:
+    """Convert ArUco heading degrees (0=N, 90=E, 180=S, 270=W) to 0..3."""
+    if deg is None:
+        return None
+    return int(round(float(deg) / 90.0)) % 4
 
 
 def load_maze_config() -> dict:
@@ -119,6 +128,7 @@ class BaseBridge:
         self._running = False
         self._lost_sent = False
         self._last_lost_ts = 0.0
+        self._last_pose_sync_ts = 0.0
         self._last_visible = True
         self._state = self._initial_state()
 
@@ -295,14 +305,20 @@ class BaseBridge:
         if st and st.get("visible") and st.get("row") is not None \
                 and st.get("col") is not None:
             self._lost_sent = False
-            self.send(f"CELL {int(st['row'])} {int(st['col'])}")
+            h = _heading_deg_to_idx(st.get("heading_deg"))
+            if h is not None:
+                self.send(f"CELL {int(st['row'])} {int(st['col'])} {h}")
+            else:
+                self.send(f"CELL {int(st['row'])} {int(st['col'])}")
         else:
             self._lost_sent = True
             self._last_lost_ts = time.monotonic()
             self.send("LOST")
 
     def _vision_handshake(self) -> None:
-        """After STEP_DONE: report the camera cell (or LOST) to the Pico."""
+        """After STEP_DONE: wait briefly to settle, then report camera cell+heading (or LOST)."""
+        if self.vision_source == "camera":
+            time.sleep(POST_STEP_SETTLE_S)
         st = self._read_vision()
         deadline = time.monotonic() + FRESH_WAIT_S
         while st and time.monotonic() - st.get("timestamp", 0) > STALE_READING_S \
@@ -312,12 +328,15 @@ class BaseBridge:
         self._send_cell_or_lost(st)
 
     def _watch_loop(self) -> None:
-        """Send LOST when the marker disappears; CELL when it comes back."""
+        """Send LOST when marker disappears; CELL+heading on recovery or live ArUco change."""
         while self._running:
             time.sleep(0.1)
             with self._lock:
                 phase = self._state["phase"]
                 name = self._state["state_name"]
+                cur_r = self._state["row"]
+                cur_c = self._state["col"]
+                cur_h = self._state["heading"]
             if phase != "play" or name in _BLOCKING_STATES or name == "WON":
                 continue
             st = self._read_vision()
@@ -328,7 +347,18 @@ class BaseBridge:
                         self._lost_sent and now - self._last_lost_ts > LOST_RESEND_S):
                     self._send_cell_or_lost(None)
             elif self._lost_sent:
+                self._last_pose_sync_ts = now
                 self._send_cell_or_lost(st)     # recovered
+            elif self.vision_source == "camera" and name == "READY" \
+                    and now - self._last_pose_sync_ts >= POSE_SYNC_PERIOD_S:
+                cam_r = st.get("row")
+                cam_c = st.get("col")
+                cam_h = _heading_deg_to_idx(st.get("heading_deg"))
+                if (cam_r is not None and cam_c is not None) and (
+                        (int(cam_r), int(cam_c)) != (cur_r, cur_c)
+                        or (cam_h is not None and cam_h != cur_h)):
+                    self._last_pose_sync_ts = now
+                    self._send_cell_or_lost(st)
             self._last_visible = visible
 
     # ------------------------------------------------------------ lifecycle

@@ -108,8 +108,9 @@ void motor_left_control(uint16_t speed, bool forward)
         left_dir_forward = forward;
     }
 
-    pwm_set_gpio_level(MOTOR_LEFT_DIR_PIN1, forward ? level : 0);
-    pwm_set_gpio_level(MOTOR_LEFT_DIR_PIN2, forward ? 0 : level);
+    /* Polarity inverted to match physical chassis motor wiring (FWD/BACK & LEFT/RIGHT). */
+    pwm_set_gpio_level(MOTOR_LEFT_DIR_PIN1, forward ? 0 : level);
+    pwm_set_gpio_level(MOTOR_LEFT_DIR_PIN2, forward ? level : 0);
     pwm_set_gpio_level(MOTOR_LEFT_PWM_PIN,  level);
 }
 
@@ -133,8 +134,9 @@ void motor_right_control(uint16_t speed, bool forward)
         right_dir_forward = forward;
     }
 
-    pwm_set_gpio_level(MOTOR_RIGHT_DIR_PIN1, forward ? level : 0);
-    pwm_set_gpio_level(MOTOR_RIGHT_DIR_PIN2, forward ? 0 : level);
+    /* Polarity inverted to match physical chassis motor wiring (FWD/BACK & LEFT/RIGHT). */
+    pwm_set_gpio_level(MOTOR_RIGHT_DIR_PIN1, forward ? 0 : level);
+    pwm_set_gpio_level(MOTOR_RIGHT_DIR_PIN2, forward ? level : 0);
     pwm_set_gpio_level(MOTOR_RIGHT_PWM_PIN,  level);
 }
 

@@ -17,13 +17,21 @@
 /* --- Phase 1: 4-Digit Clue Code --- */
 #define CLUE_CODE_STR           "4915"
 
+/* --- Testing Override: Orb Always Active ---
+ * Set to 1u to force the capacitive touch orb always ON (for testing).
+ * Set back to 0u to require holding the physical orb sensor.
+ */
+#ifndef ORB_ALWAYS_ON
+#define ORB_ALWAYS_ON           1u
+#endif
+
 /*
  * --- Physical Foam-Board Maze Geometry (3 rows x 2 cols, ~330 mm cells) ---
  * Coordinate convention (matches OpenCV image & HTML grid, portrait board):
  *   (row=0, col=0) = TOP-LEFT; row grows DOWN (0..MAZE_ROWS-1), col grows RIGHT (0..MAZE_COLS-1).
  *   Corner ArUco IDs (DICT_4X4_50): TL=4, TR=3, BR=1, BL=2.
- *   START = bottom-right (2, 1) facing NORTH (0).
- *   END   = top-right    (0, 1) (Reward zone).
+ *   START = bottom-right (2, 1) (ID 1) facing NORTH (0).
+ *   END   = top-left     (0, 0) (ID 4, Reward zone).
  */
 #define MAZE_COLS               2u
 #define MAZE_ROWS               3u
@@ -34,7 +42,7 @@
 #define MAZE_START_HEADING      0u   /* 0=NORTH (row-1), 1=EAST (col+1), 2=SOUTH (row+1), 3=WEST (col-1) */
 
 #define MAZE_END_ROW            0u
-#define MAZE_END_COL            1u
+#define MAZE_END_COL            0u
 
 /*
  * --- Hardcoded Physical Foam Walls (bidirectional blocked cell borders) ---
@@ -51,11 +59,12 @@
 #define DESYNC_PAUSE_MS         1000u
 #define SERVO_REWARD_MS         2000u
 
-/* --- Motion Calibration Placeholders (measure on physical car!) --- */
-#define STEP_FORWARD_MS         600u
-#define STEP_BACKWARD_MS        600u
-#define PIVOT_90_DEG_MS         400u
-#define DRIVE_SPEED_PWM         180u
+/* --- Motion Calibration (tuned for 2WD chassis on 330 mm foam-board cells) --- */
+#define STEP_FORWARD_MS         900u
+#define STEP_BACKWARD_MS        900u
+#define PIVOT_90_DEG_MS         470u
+#define DRIVE_SPEED_PWM         230u
+#define PIVOT_SPEED_PWM         215u
 
 /* --- Wi-Fi TCP Bridge (Pico 2 W <-> Laptop Flask/AI over Wi-Fi) ---
  * Exact iOS UTF-8 SSID bytes verified on hotspot (or override via -DWIFI_SSID=...).

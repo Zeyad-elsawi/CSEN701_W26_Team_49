@@ -163,14 +163,28 @@ class MockPico:
         self._set_state("WAIT_VISION")
 
     def _on_cell(self, args: list) -> None:
-        if self.state not in ("WAIT_VISION", "MARKER_LOST"):
+        if self.state not in ("WAIT_VISION", "MARKER_LOST", "READY"):
             return
         try:
             r, c = int(args[0]), int(args[1])
+            h = int(args[2]) if len(args) >= 3 else None
         except (ValueError, IndexError):
             self._emit("ERR BAD_CMD")
             return
+        if h is not None and not (0 <= h <= 3):
+            self._emit("ERR BAD_CMD")
+            return
+        heading_changed = (h is not None and h != self.vh)
+        if heading_changed:
+            self.vh = h
+        if self.state == "READY":
+            if (r, c) != (self.vr, self.vc) or heading_changed:
+                self.vr, self.vc = r, c
+                self._emit(f"POS {self.vr} {self.vc} {self.vh}")
+            return
         if (r, c) == (self.vr, self.vc):
+            if heading_changed:
+                self._emit(f"POS {self.vr} {self.vc} {self.vh}")
             self._emit("STATUS SYNCED")
             if (r, c) == tuple(self.end):
                 self._reward()

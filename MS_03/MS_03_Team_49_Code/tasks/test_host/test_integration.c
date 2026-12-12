@@ -255,11 +255,8 @@ static void test_task(void *arg)
     full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 2, 0, "UP    -> (2,0)");
     full_step(MOVE_DIR_RIGHT, PIVOT_90_DEG_MS, 2, 0, "RIGHT -> face north");
     full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 1, 0, "UP    -> (1,0)");
-    full_step(MOVE_DIR_RIGHT, PIVOT_90_DEG_MS, 1, 0, "RIGHT -> face east");
-    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 1, 1, "UP    -> (1,1)");
-    full_step(MOVE_DIR_LEFT,  PIVOT_90_DEG_MS, 1, 1, "LEFT  -> face north");
 
-    /* Last step (1,1) -> (0,1): the car presses the limit switch as it arrives. */
+    /* Last step (1,0) -> (0,0) [END at ID 4]: the car presses the limit switch as it arrives. */
     send_move(MOVE_DIR_UP);
     vTaskDelay(pdMS_TO_TICKS(STEP_FORWARD_MS - 100u));
     s_limit_next = LIMIT_SWITCH_EVENT_TRIGGERED;

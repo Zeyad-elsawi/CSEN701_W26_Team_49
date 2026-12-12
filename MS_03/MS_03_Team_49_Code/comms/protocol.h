@@ -18,7 +18,7 @@
  * Laptop -> Pico lines:
  *   KEY <4digits>         -> EV_CMD_KEY      (e.g., "KEY 4915\n")
  *   MOVE <U|D|L|R>        -> EV_CMD_MOVE     (e.g., "MOVE U\n")
- *   CELL <row> <col>      -> EV_VISION_CELL  (e.g., "CELL 0 2\n")
+ *   CELL <row> <col> [h]  -> EV_VISION_CELL  (e.g., "CELL 0 1\n" or "CELL 0 1 3\n", h=0..3)
  *   LOST                  -> EV_VISION_LOST  ("LOST\n")
  *   RESET                 -> EV_CMD_RESET    ("RESET\n")
  *   PING                  -> EV_CMD_PING     ("PING\n")

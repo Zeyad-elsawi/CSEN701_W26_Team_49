@@ -89,9 +89,9 @@ bool protocol_parse_line(const char *line, sys_event_t *out_event)
         buf[--len] = '\0';
     }
 
-    char *tok[3];
-    size_t n = tokenize(buf, tok, 3u);
-    if (n == 0u || n > 3u) {
+    char *tok[4];
+    size_t n = tokenize(buf, tok, 4u);
+    if (n == 0u || n > 4u) {
         return false;
     }
 
@@ -128,16 +128,25 @@ bool protocol_parse_line(const char *line, sys_event_t *out_event)
     }
 
     if (strcmp(tok[0], "CELL") == 0) {
-        uint32_t r, c;
-        if (n != 3u ||
+        uint32_t r, c, h = 0u;
+        bool has_h = false;
+        if ((n != 3u && n != 4u) ||
             !parse_small_uint(tok[1], strlen(tok[1]), &r) ||
             !parse_small_uint(tok[2], strlen(tok[2]), &c) ||
             r >= MAZE_ROWS || c >= MAZE_COLS) {
             return false;
         }
+        if (n == 4u) {
+            if (!parse_small_uint(tok[3], strlen(tok[3]), &h) || h > (uint32_t)HEADING_WEST) {
+                return false;
+            }
+            has_h = true;
+        }
         out_event->type = EV_VISION_CELL;
         out_event->data.cell.row = (uint8_t)r;
         out_event->data.cell.col = (uint8_t)c;
+        out_event->data.cell.has_heading = has_h;
+        out_event->data.cell.heading = (car_heading_t)h;
         return true;
     }
 

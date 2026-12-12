@@ -47,7 +47,9 @@ import calibrate as _cal  # noqa: E402
 ACQUIRE_FRAMES = 3       # consistent frames before the first cell is reported
 CHANGE_FRAMES = 5        # consistent frames before the reported cell changes
 LOST_TIMEOUT_S = 0.5     # no detection for this long -> visible = False
-HEADING_HYSTERESIS_DEG = 65.0  # keep snapped heading while raw is within this
+HEADING_HYSTERESIS_DEG = 50.0  # keep snapped heading while raw is within this
+CAR_HEADING_OFFSET_DEG = 0.0   # add 90/180/270 if ArUco ID 0 is taped rotated on roof
+_HEADING_CARDINAL = {0: "N", 90: "E", 180: "S", 270: "W"}
 CAMERA_SCAN = 4          # try camera_index .. camera_index+3
 REOPEN_AFTER_FAILURES = 40  # consecutive failed reads (~2 s) before reopening
 
@@ -358,7 +360,7 @@ class VisionTracker:
         fwd = (tl + tr) / 2.0 - (bl + br) / 2.0
         if np.linalg.norm(fwd) < 1e-9:
             return 0.0
-        return math.degrees(math.atan2(fwd[0], -fwd[1])) % 360.0
+        return (math.degrees(math.atan2(fwd[0], -fwd[1])) + CAR_HEADING_OFFSET_DEG) % 360.0
 
     @staticmethod
     def _snap_heading(raw: float,
@@ -509,8 +511,10 @@ class VisionTracker:
         cv2.rectangle(hud, (0, 0), (vis.shape[1], 56), (12, 14, 16), -1)
         cv2.addWeighted(hud, 0.72, vis, 0.28, 0, vis)
         if st["visible"] and st["row"] is not None:
+            hdeg = st["heading_deg"] if st["heading_deg"] is not None else 0.0
+            card = _HEADING_CARDINAL.get(int(round(hdeg / 90.0) * 90) % 360, "?")
             text = (f"CAR: cell r{st['row']} c{st['col']}  "
-                    f"head {st['heading_deg']:.0f} deg")
+                    f"head {hdeg:.0f} deg ({card})")
             color = (0, 230, 120)
         else:
             text = "CAR: NOT VISIBLE (need marker ID 0 inside grid)"

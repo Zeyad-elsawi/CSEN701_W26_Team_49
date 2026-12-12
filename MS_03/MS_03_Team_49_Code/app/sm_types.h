@@ -91,8 +91,10 @@ typedef enum {
 } sys_event_type_t;
 
 typedef struct {
-    uint8_t row;
-    uint8_t col;
+    uint8_t       row;
+    uint8_t       col;
+    bool          has_heading; /* true when camera ArUco ID 0 heading is included */
+    car_heading_t heading;     /* 0=N, 1=E, 2=S, 3=W (valid iff has_heading) */
 } maze_cell_t;
 
 typedef struct {
