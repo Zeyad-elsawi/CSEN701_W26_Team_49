@@ -366,7 +366,7 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                 char line[SM_TX_LINE_MAX_LEN];
                 (void)protocol_fmt_auth_failed(line, sizeof(line));
                 add_tx(out, line);
-                show_message(out, "Authentication", "Place hand on orb");
+                show_message(out, "Authentication", "Touch the orb");
                 break;
             }
 
@@ -424,7 +424,7 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             s_state = SM_MARKER_LOST;
             add_status(out, VISION_NOT_VISIBLE);
             add_state(out);
-            show_message(out, "car NOT VISIBLE", "Waiting for camera");
+            show_message(out, "car NOT VISIBLE", "Camera searching");
         } else if (ev->type == EV_TIMER_BUZZER_DONE) {
             out->has_feedback_cmd = true;
             out->feedback_cmd.set_buzzer = true;
@@ -472,7 +472,7 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                     (void)protocol_fmt_err(line, sizeof(line), "RETREAT_ABORTED");
                     add_tx(out, line);
                 }
-                show_message(out, "Retreat aborted", "Reset to continue");
+                show_message(out, "Retreat aborted", "Press reset");
             } else {
                 s_state = SM_WAIT_VISION;
                 {
@@ -497,7 +497,7 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             s_state = SM_MARKER_LOST;
             add_status(out, VISION_NOT_VISIBLE);
             add_state(out);
-            show_message(out, "car NOT VISIBLE", "Waiting for camera");
+            show_message(out, "car NOT VISIBLE", "Camera searching");
         } else if (ev->type == EV_VISION_CELL &&
                    cell_in_bounds(ev->data.cell.row, ev->data.cell.col)) {
             uint8_t camera_row = ev->data.cell.row;
@@ -547,7 +547,7 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             out->desync_timer = SM_TIMER_STOP;
             add_status(out, VISION_NOT_VISIBLE);
             add_state(out);
-            show_message(out, "car NOT VISIBLE", "Waiting for camera");
+            show_message(out, "car NOT VISIBLE", "Camera searching");
         } else if (ev->type == EV_VISION_CELL &&
                    cell_in_bounds(ev->data.cell.row, ev->data.cell.col)) {
             s_camera_at_end = ev->data.cell.row == MAZE_END_ROW &&
