@@ -26,10 +26,17 @@ _DELTA = {0: (-1, 0), 1: (0, 1), 2: (1, 0), 3: (0, -1)}
 
 class MockPico:
     def __init__(self, emit: Callable[[str], None], rows: int, cols: int,
-                 start: tuple, end: tuple) -> None:
+                 start: tuple, end: tuple,
+                 walls: Optional[list] = None) -> None:
         self._emit_line = emit
         self.rows, self.cols = rows, cols
         self.start, self.end = start, end          # start=(r,c,h) end=(r,c)
+        self._walls: set = set()
+        for pair in (walls or []):
+            a = (int(pair[0][0]), int(pair[0][1]))
+            b = (int(pair[1][0]), int(pair[1][1]))
+            self._walls.add((a, b))
+            self._walls.add((b, a))
         self.lock = threading.RLock()
         self._gen = 0                               # bump to cancel timers
         self.orb = True
@@ -64,8 +71,12 @@ class MockPico:
         t.daemon = True
         t.start()
 
+    def _is_wall(self, r1: int, c1: int, r2: int, c2: int) -> bool:
+        return ((r1, c1), (r2, c2)) in self._walls
+
     def _clamp(self, r: int, c: int, fallback: tuple) -> tuple:
-        if 0 <= r < self.rows and 0 <= c < self.cols:
+        if 0 <= r < self.rows and 0 <= c < self.cols \
+                and not self._is_wall(fallback[0], fallback[1], r, c):
             return r, c
         return fallback
 
@@ -114,6 +125,16 @@ class MockPico:
         if self.state != "READY" or len(args) != 1 or args[0] not in "UDLR":
             return  # moving / paused / bad direction: ignored
         d = args[0]
+        if d in ("U", "D"):
+            dr, dc = _DELTA[self.vh]
+            s = 1 if d == "U" else -1
+            nr, nc = self.vr + s * dr, self.vc + s * dc
+            if not (0 <= nr < self.rows and 0 <= nc < self.cols):
+                self._emit("ERR OUT_OF_BOUNDS")
+                return
+            if self._is_wall(self.vr, self.vc, nr, nc):
+                self._emit("ERR WALL_BLOCKED")
+                return
         self.abort = False
         self._set_state("MOVING_STEP")
         self._later(STEP_SECONDS, lambda: self._finish_step(d))

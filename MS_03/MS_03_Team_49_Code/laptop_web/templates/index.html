@@ -6,7 +6,7 @@
   <title>Team 49 — Logic Grid</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Montserrat:wght@300;400;500;600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Barlow:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -14,67 +14,68 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <linearGradient id="g-silver" x1="0" x2="1">
-        <stop offset="0" stop-color="#7d868e"/>
-        <stop offset=".45" stop-color="#eef1f3"/>
-        <stop offset=".55" stop-color="#d9dee2"/>
-        <stop offset="1" stop-color="#7d868e"/>
+        <stop offset="0" stop-color="#6d7358"/>
+        <stop offset=".45" stop-color="#e6e4d0"/>
+        <stop offset=".55" stop-color="#cfcdb6"/>
+        <stop offset="1" stop-color="#6d7358"/>
       </linearGradient>
       <linearGradient id="g-tyre" x1="0" x2="1">
         <stop offset="0" stop-color="#050505"/>
-        <stop offset=".5" stop-color="#2a2a2a"/>
+        <stop offset=".5" stop-color="#2a2a26"/>
         <stop offset="1" stop-color="#050505"/>
       </linearGradient>
+      <linearGradient id="g-olive" x1="0" x2="1">
+        <stop offset="0" stop-color="#3b4818"/>
+        <stop offset=".5" stop-color="#6b7d2a"/>
+        <stop offset="1" stop-color="#3b4818"/>
+      </linearGradient>
       <radialGradient id="g-rim" cx="50%" cy="50%" r="50%">
-        <stop offset="72%" stop-color="#141618"/>
-        <stop offset="86%" stop-color="#2a2e33"/>
-        <stop offset="96%" stop-color="#17191c"/>
-        <stop offset="100%" stop-color="#0a0b0c"/>
+        <stop offset="72%" stop-color="#12140d"/>
+        <stop offset="86%" stop-color="#2a2f1b"/>
+        <stop offset="96%" stop-color="#171a0f"/>
+        <stop offset="100%" stop-color="#0a0b07"/>
       </radialGradient>
       <pattern id="g-carbon" width="8" height="8" patternUnits="userSpaceOnUse">
-        <rect width="8" height="8" fill="#111315"/>
-        <rect width="4" height="4" fill="#1a1d21"/>
-        <rect x="4" y="4" width="4" height="4" fill="#1a1d21"/>
+        <rect width="8" height="8" fill="#101209"/>
+        <rect width="4" height="4" fill="#191d0f"/>
+        <rect x="4" y="4" width="4" height="4" fill="#191d0f"/>
       </pattern>
     </defs>
     <symbol id="f1car" viewBox="0 0 100 200">
-      <rect x="4" y="10" width="92" height="12" rx="2" fill="#0d0d0d"/>
-      <rect x="9" y="13" width="82" height="3" fill="#00D2BE"/>
-      <rect x="2" y="7" width="6" height="18" rx="1" fill="#0d0d0d"/>
-      <rect x="92" y="7" width="6" height="18" rx="1" fill="#0d0d0d"/>
-      <path d="M44 48 L20 44 M44 60 L20 64 M56 48 L80 44 M56 60 L80 64" stroke="#1a1a1a" stroke-width="2.2"/>
-      <rect x="5" y="38" width="17" height="32" rx="5" fill="url(#g-tyre)"/>
-      <rect x="78" y="38" width="17" height="32" rx="5" fill="url(#g-tyre)"/>
-      <rect x="5" y="52" width="17" height="2" fill="#00D2BE" opacity=".85"/>
-      <rect x="78" y="52" width="17" height="2" fill="#00D2BE" opacity=".85"/>
-      <path d="M45 20 L55 20 L60 74 L40 74 Z" fill="url(#g-silver)"/>
-      <text x="50" y="64" font-size="10" font-weight="700" text-anchor="middle" fill="#0d0d0d" font-family="Cinzel, serif">49</text>
-      <path d="M40 72 L60 72 L73 100 L75 138 L63 166 L37 166 L25 138 L27 100 Z" fill="url(#g-silver)"/>
-      <path d="M27 104 L39 96 L40 166 L37 166 L25 138 Z" fill="#0d0d0d"/>
-      <path d="M73 104 L61 96 L60 166 L63 166 L75 138 Z" fill="#0d0d0d"/>
-      <path d="M29 110 L36 106 L37 150 L30 136 Z" fill="#00D2BE"/>
-      <path d="M71 110 L64 106 L63 150 L70 136 Z" fill="#00D2BE"/>
-      <path d="M44 108 L56 108 L54 162 L46 162 Z" fill="#cfd5d9"/>
-      <path d="M48.5 24 L51.5 24 L52.5 162 L47.5 162 Z" fill="#00D2BE" opacity=".95"/>
-      <ellipse cx="50" cy="94" rx="8.5" ry="14" fill="#060606"/>
-      <circle cx="50" cy="96" r="5.5" fill="#f3f5f6"/>
-      <path d="M45.5 94 Q50 90.5 54.5 94" stroke="#00D2BE" stroke-width="2.2" fill="none"/>
-      <path d="M41 88 Q50 76 59 88" stroke="#1a1a1a" stroke-width="3.2" fill="none"/>
-      <line x1="50" y1="80" x2="50" y2="74" stroke="#1a1a1a" stroke-width="3"/>
-      <path d="M38 150 L22 146 M38 160 L22 164 M62 150 L78 146 M62 160 L78 164" stroke="#1a1a1a" stroke-width="2.2"/>
-      <rect x="2" y="136" width="21" height="36" rx="6" fill="url(#g-tyre)"/>
-      <rect x="77" y="136" width="21" height="36" rx="6" fill="url(#g-tyre)"/>
-      <rect x="2" y="152" width="21" height="2" fill="#00D2BE" opacity=".85"/>
-      <rect x="77" y="152" width="21" height="2" fill="#00D2BE" opacity=".85"/>
-      <rect x="14" y="176" width="72" height="14" rx="2" fill="#0d0d0d"/>
-      <rect x="18" y="180" width="64" height="3" fill="#00D2BE"/>
-      <rect x="12" y="172" width="5" height="22" rx="1" fill="#0d0d0d"/>
-      <rect x="83" y="172" width="5" height="22" rx="1" fill="#0d0d0d"/>
-      <circle cx="50" cy="194" r="2" fill="#ff2b2b"/>
+      <!-- Land Rover Defender, top-down. Front = top. -->
+      <rect x="3" y="32" width="15" height="34" rx="4" fill="url(#g-tyre)"/>
+      <rect x="82" y="32" width="15" height="34" rx="4" fill="url(#g-tyre)"/>
+      <rect x="3" y="128" width="15" height="34" rx="4" fill="url(#g-tyre)"/>
+      <rect x="82" y="128" width="15" height="34" rx="4" fill="url(#g-tyre)"/>
+      <rect x="14" y="10" width="72" height="182" rx="9" fill="url(#g-olive)" stroke="#0a0b07" stroke-width="2"/>
+      <!-- bonnet -->
+      <rect x="22" y="22" width="56" height="50" rx="5" fill="#556524" stroke="#0a0b07" stroke-width="1.2"/>
+      <rect x="40" y="26" width="20" height="40" rx="2" fill="#0a0b07"/>
+      <path d="M43 30 H57 M43 36 H57 M43 42 H57 M43 48 H57" stroke="#556524" stroke-width="1.4"/>
+      <!-- black grille + headlights -->
+      <rect x="24" y="11" width="52" height="9" rx="2" fill="#050505"/>
+      <circle cx="28" cy="16" r="5" fill="#050505" stroke="#8fa03a" stroke-width="1"/>
+      <circle cx="72" cy="16" r="5" fill="#050505" stroke="#8fa03a" stroke-width="1"/>
+      <!-- windscreen -->
+      <path d="M24 74 H76 L72 92 H28 Z" fill="#050505"/>
+      <!-- roof + rack -->
+      <rect x="22" y="94" width="56" height="64" rx="3" fill="#4a5a1e" stroke="#0a0b07" stroke-width="1.2"/>
+      <rect x="27" y="99" width="46" height="54" rx="2" fill="#0a0b07"/>
+      <path d="M27 108 H73 M27 117 H73 M27 126 H73 M27 135 H73 M27 144 H73" stroke="#3b4818" stroke-width="1.6"/>
+      <text x="50" y="130" font-size="13" font-weight="700" text-anchor="middle" fill="#cfc89a" font-family="Oswald, sans-serif">49</text>
+      <!-- rear screen + tailgate -->
+      <path d="M28 160 H72 L76 168 H24 Z" fill="#050505"/>
+      <circle cx="50" cy="180" r="9" fill="#050505" stroke="#8fa03a" stroke-width="1.2"/>
+      <circle cx="50" cy="180" r="3.5" fill="#3b4818"/>
+      <rect x="16" y="176" width="6" height="12" rx="1" fill="#ff3b2b"/>
+      <rect x="78" y="176" width="6" height="12" rx="1" fill="#ff3b2b"/>
+      <!-- direction tip -->
+      <path d="M46 4 L50 0 L54 4 Z" fill="#8fa03a"/>
     </symbol>
   </svg>
 
   <header>
-    <div class="brand-title">LOGIC GRID · 49</div>
+    <div class="brand-title">DEFENDER · LOGIC GRID · 49</div>
     <div class="badges">
       <a id="cam-tab" class="badge badge-link hidden" href="/camera" target="_blank" rel="noopener">camera preview ↗</a>
       <span id="link" class="badge">link: …</span>
@@ -105,8 +106,14 @@
       <div id="status-banner" class="status">&nbsp;</div>
       <div id="orb" class="orb unknown">ORB · UNKNOWN</div>
       <div id="maze-wrap">
+        <div class="compass">&#9650; N</div>
         <div id="maze" class="maze">
           <div id="car" class="car"><svg id="car-svg" class="car-svg" viewBox="0 0 100 200"><use href="#f1car"/></svg></div>
+        </div>
+        <div class="maze-legend">
+          <span><i class="lg-wall"></i>Foam wall</span>
+          <span><i class="lg-start"></i>Start</span>
+          <span><i class="lg-end"></i>Reward</span>
         </div>
       </div>
     </section>
@@ -116,7 +123,7 @@
         <g id="wheel-rot">
           <!-- solid filled circular wheel body -->
           <circle cx="130" cy="130" r="118" fill="url(#g-rim)" stroke="#3e444a" stroke-width="2.5"/>
-          <circle cx="130" cy="130" r="116" fill="none" stroke="#00D2BE" stroke-opacity=".28" stroke-width="1"/>
+          <circle cx="130" cy="130" r="116" fill="none" stroke="#9fb03e" stroke-opacity=".28" stroke-width="1"/>
           <!-- inner filled carbon disc (solid circular interior, no hollow cutouts) -->
           <circle cx="130" cy="130" r="94" fill="url(#g-carbon)" stroke="#2c3136" stroke-width="2"/>
           <!-- brushed silver AMG spokes integrated into the circular hub -->
@@ -124,9 +131,9 @@
           <path d="M176 122 L224 122 L224 138 L176 138 Z" fill="url(#g-silver)" opacity=".85"/>
           <path d="M120 176 L140 176 L136 224 L124 224 Z" fill="url(#g-silver)" opacity=".85"/>
           <!-- 12 o'clock Petronas teal top center stripe on rim -->
-          <rect x="125" y="13" width="10" height="22" rx="3" fill="#00D2BE"/>
+          <rect x="125" y="13" width="10" height="22" rx="3" fill="#9fb03e"/>
           <!-- stitched inner grip accent -->
-          <circle cx="130" cy="130" r="106" fill="none" stroke="#00D2BE" stroke-opacity=".35" stroke-width="1.2" stroke-dasharray="3 5"/>
+          <circle cx="130" cy="130" r="106" fill="none" stroke="#9fb03e" stroke-opacity=".35" stroke-width="1.2" stroke-dasharray="3 5"/>
           <!-- shift LEDs curved along top inside rim -->
           <g id="leds">
             <circle cx="80"  cy="66" r="4.5" class="led g"/>
@@ -141,19 +148,19 @@
             <circle cx="180" cy="66" r="4.5" class="led b"/>
           </g>
           <!-- center circular/rounded telemetry hub -->
-          <rect x="86" y="84" width="88" height="82" rx="16" fill="#050809" stroke="#00D2BE" stroke-width="1.5"/>
+          <rect x="86" y="84" width="88" height="82" rx="16" fill="#050809" stroke="#9fb03e" stroke-width="1.5"/>
           <text id="wheel-gear" x="130" y="132" text-anchor="middle" class="w-gear">N</text>
           <text id="wheel-label" x="130" y="152" text-anchor="middle" class="w-label">READY</text>
           <!-- left & right thumb controls on spokes -->
-          <circle cx="62" cy="108" r="7" fill="#00D2BE"/>
+          <circle cx="62" cy="108" r="7" fill="#9fb03e"/>
           <circle cx="62" cy="152" r="7" fill="#e10600"/>
-          <circle cx="198" cy="108" r="7" fill="#d9dee2"/>
-          <circle cx="198" cy="152" r="7" fill="#00D2BE"/>
+          <circle cx="198" cy="108" r="7" fill="#d8d2a6"/>
+          <circle cx="198" cy="152" r="7" fill="#9fb03e"/>
           <!-- rotary dials -->
           <circle cx="98"  cy="192" r="10" fill="#1e2226" stroke="#8a9299" stroke-width="1.6"/>
-          <line x1="98"  y1="192" x2="98"  y2="184" stroke="#00D2BE" stroke-width="2"/>
+          <line x1="98"  y1="192" x2="98"  y2="184" stroke="#9fb03e" stroke-width="2"/>
           <circle cx="162" cy="192" r="10" fill="#1e2226" stroke="#8a9299" stroke-width="1.6"/>
-          <line x1="162" y1="192" x2="168" y2="186" stroke="#00D2BE" stroke-width="2"/>
+          <line x1="162" y1="192" x2="168" y2="186" stroke="#9fb03e" stroke-width="2"/>
         </g>
       </svg>
 

@@ -47,7 +47,9 @@ DEFAULT_OUT = os.path.join(HERE, "calibration.json")
 MARKERS_DIR = os.path.join(HERE, "markers")
 
 DICT_NAME = "DICT_4X4_50"
-CORNER_IDS = (1, 2, 3, 4)
+# Physical foam-board corner mapping in TL -> TR -> BR -> BL order:
+#   TL (r0,c0) = ID 4, TR (r0,c1, Reward) = ID 3, BR (r2,c1, Start) = ID 1, BL (r2,c0) = ID 2
+CORNER_IDS = (4, 3, 1, 2)
 CAR_MARKER_ID = 0
 CELL_PX = 100
 PRINT_DPI = 300
@@ -90,6 +92,40 @@ def read_maze_config(path: str = CONFIG_H) -> Tuple[int, int]:
     return int(m_rows.group(1)), int(m_cols.group(1))
 
 
+def read_maze_layout(path: str = CONFIG_H) -> dict:
+    """Read grid size, start/end cells, and hardcoded walls from app/config.h."""
+    rows, cols = read_maze_config(path)
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    def _parse_int(name: str, default: int) -> int:
+        m = re.search(rf"#define\s+{name}\s+(\d+)u?", text)
+        return int(m.group(1)) if m else default
+
+    start_r = _parse_int("MAZE_START_ROW", rows - 1)
+    start_c = _parse_int("MAZE_START_COL", 0)
+    start_h = _parse_int("MAZE_START_HEADING", 0)
+    end_r = _parse_int("MAZE_END_ROW", 0)
+    end_c = _parse_int("MAZE_END_COL", cols - 1)
+
+    walls: List[Tuple[Tuple[int, int], Tuple[int, int]]] = []
+    m_walls = re.search(r"#define\s+MAZE_WALLS_INIT\s+\{(.+)\}", text)
+    if m_walls:
+        for a, b, c, d in re.findall(
+            r"\{\s*(\d+)u?\s*,\s*(\d+)u?\s*,\s*(\d+)u?\s*,\s*(\d+)u?\s*\}",
+            m_walls.group(1),
+        ):
+            walls.append(((int(a), int(b)), (int(c), int(d))))
+
+    return {
+        "rows": rows,
+        "cols": cols,
+        "start": (start_r, start_c, start_h),
+        "end": (end_r, end_c),
+        "walls": walls,
+    }
+
+
 def maze_rect(rows: int, cols: int) -> np.ndarray:
     w, h = cols * CELL_PX, rows * CELL_PX
     return np.float32([[0, 0], [w, 0], [w, h], [0, h]])
@@ -127,8 +163,10 @@ def is_convex_quad(points: Sequence[Sequence[float]],
 
 
 def homography_from_points(image_points: Sequence[Sequence[float]],
-                           rows: int, cols: int) -> Optional[np.ndarray]:
-    ordered = order_corners(image_points)
+                           rows: int, cols: int,
+                           preserve_order: bool = False) -> Optional[np.ndarray]:
+    ordered = (np.asarray(image_points, dtype=np.float32).reshape(4, 2)
+               if preserve_order else order_corners(image_points))
     if not is_convex_quad(ordered):
         return None
     H = cv2.getPerspectiveTransform(ordered, maze_rect(rows, cols))
@@ -160,8 +198,10 @@ def corner_markers_from_detection(corners, ids) -> Optional[Dict[int, Tuple[floa
 
 def build_calibration(image_points: Sequence[Sequence[float]],
                       frame_size: Tuple[int, int],
-                      rows: int, cols: int, source: str) -> dict:
-    ordered = order_corners(image_points)
+                      rows: int, cols: int, source: str,
+                      preserve_order: bool = False) -> dict:
+    ordered = (np.asarray(image_points, dtype=np.float32).reshape(4, 2)
+               if preserve_order else order_corners(image_points))
     if not is_convex_quad(ordered):
         raise CalibrationError(
             "the 4 corner points do not form a valid convex quad "
@@ -326,7 +366,7 @@ def _auto_mode(frame, rows: int, cols: int, source: str,
             cv2.aruco.drawDetectedMarkers(display, corners, ids)
         if found is not None:
             stable += 1
-            pts = order_corners([found[mid] for mid in sorted(found)])
+            pts = np.asarray([found[mid] for mid in CORNER_IDS], dtype=np.float32)
             cv2.polylines(display, [pts.astype(np.int32)], True, (0, 255, 0), 2)
             status = f"4/4 corners found  ({stable}/{STABLE_FRAMES_TO_SAVE})"
             color = (0, 180, 0) if stable >= STABLE_FRAMES_TO_SAVE else (0, 200, 255)
@@ -376,9 +416,10 @@ def _open_live_camera(camera_index: int):
 
 
 def _save_from_detected(frame, found, rows, cols, source, out_path):
-    points = [found[mid] for mid in sorted(found)]
+    # Preserve exact physical ID order: TL=4, TR=3, BR=1, BL=2
+    points = [found[mid] for mid in CORNER_IDS]
     cal = build_calibration(points, (frame.shape[1], frame.shape[0]),
-                            rows, cols, source)
+                            rows, cols, source, preserve_order=True)
     save_calibration(cal, out_path)
     print(f"Saved {out_path}")
     print(f"  grid      : {rows} rows x {cols} cols (from app/config.h)")

@@ -156,10 +156,41 @@ function flashButton(dir) {
   setTimeout(() => b.classList.remove("pressed"), 220);
 }
 
+const HEADING_DELTA = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // N, E, S, W
+
+function hasWallBetween(cfg, r1, c1, r2, c2) {
+  const walls = (cfg && cfg.walls) || [];
+  for (const w of walls) {
+    if ((w[0][0] === r1 && w[0][1] === c1 && w[1][0] === r2 && w[1][1] === c2) ||
+        (w[1][0] === r1 && w[1][1] === c1 && w[0][0] === r2 && w[0][1] === c2)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function checkBlockedMove(s, dir) {
+  if (!s || !s.config || (dir !== "up" && dir !== "down")) return null;
+  const h = ((s.heading || 0) % 4 + 4) % 4;
+  const [dr, dc] = HEADING_DELTA[h];
+  const sign = dir === "up" ? 1 : -1;
+  const nr = s.row + sign * dr;
+  const nc = s.col + sign * dc;
+  if (nr < 0 || nr >= s.config.rows || nc < 0 || nc >= s.config.cols) return "edge";
+  if (hasWallBetween(s.config, s.row, s.col, nr, nc)) return "wall";
+  return null;
+}
+
 function drive(dir) {
   const b = document.querySelector(`.dpad button[data-dir="${dir}"]`);
   if (!b || b.disabled) return;
   flashButton(dir);
+  const blocked = st && st.orb !== false ? checkBlockedMove(st, dir) : null;
+  if (blocked) {
+    speak(blocked === "wall" ? "Wall ahead, blocked" : "Boundary ahead, blocked");
+    post("/api/move", { dir });
+    return;
+  }
   wheelAction(dir);
   if (!st || st.orb !== false) speak(DIR_VOICE[dir]);
   post("/api/move", { dir });
@@ -171,10 +202,15 @@ function buildMaze(cfg) {
   const car = $("car");
   maze.querySelectorAll(".cell").forEach((c) => c.remove());
   maze.style.gridTemplateColumns = `repeat(${cfg.cols}, 1fr)`;
+  maze.classList.toggle("portrait", cfg.rows > cfg.cols);
   for (let r = 0; r < cfg.rows; r++) {
     for (let c = 0; c < cfg.cols; c++) {
       const cell = document.createElement("div");
       cell.className = "cell";
+      if (hasWallBetween(cfg, r, c, r - 1, c)) cell.classList.add("wall-top");
+      if (hasWallBetween(cfg, r, c, r + 1, c)) cell.classList.add("wall-bottom");
+      if (hasWallBetween(cfg, r, c, r, c - 1)) cell.classList.add("wall-left");
+      if (hasWallBetween(cfg, r, c, r, c + 1)) cell.classList.add("wall-right");
       if (r === cfg.start[0] && c === cfg.start[1]) { cell.classList.add("start"); cell.textContent = "START"; }
       if (r === cfg.end[0] && c === cfg.end[1]) { cell.classList.add("end"); cell.textContent = "FINISH"; }
       maze.insertBefore(cell, car);
@@ -228,7 +264,7 @@ function render(s) {
   const camTab = $("cam-tab");
   if (camTab) camTab.classList.toggle("hidden", s.vision_source !== "camera");
 
-  const gk = `${s.config.rows}x${s.config.cols}`;
+  const gk = `${s.config.rows}x${s.config.cols}:${JSON.stringify(s.config.walls || [])}`;
   if (gk !== gridKey) { gridKey = gk; buildMaze(s.config); }
 
   const locked = s.phase === "locked";

@@ -18,22 +18,33 @@
 #define CLUE_CODE_STR           "4915"
 
 /*
- * --- A3 Paper Maze Geometry Placeholders (update once chassis & board are measured) ---
- * Coordinate convention (matches OpenCV image & HTML grid):
+ * --- Physical Foam-Board Maze Geometry (3 rows x 2 cols, ~330 mm cells) ---
+ * Coordinate convention (matches OpenCV image & HTML grid, portrait board):
  *   (row=0, col=0) = TOP-LEFT; row grows DOWN (0..MAZE_ROWS-1), col grows RIGHT (0..MAZE_COLS-1).
- *   Default START = bottom-left (MAZE_ROWS-1, 0) facing NORTH (row - 1).
- *   Default END   = top-right   (0, MAZE_COLS-1).
+ *   Corner ArUco IDs (DICT_4X4_50): TL=4, TR=3, BR=1, BL=2.
+ *   START = bottom-right (2, 1) facing NORTH (0).
+ *   END   = top-right    (0, 1) (Reward zone).
  */
-#define MAZE_COLS               4u
-#define MAZE_ROWS               2u
-#define MAZE_CELL_MM            100u
+#define MAZE_COLS               2u
+#define MAZE_ROWS               3u
+#define MAZE_CELL_MM            330u
 
-#define MAZE_START_ROW          (MAZE_ROWS - 1u)
-#define MAZE_START_COL          0u
+#define MAZE_START_ROW          2u
+#define MAZE_START_COL          1u
 #define MAZE_START_HEADING      0u   /* 0=NORTH (row-1), 1=EAST (col+1), 2=SOUTH (row+1), 3=WEST (col-1) */
 
 #define MAZE_END_ROW            0u
-#define MAZE_END_COL            (MAZE_COLS - 1u)
+#define MAZE_END_COL            1u
+
+/*
+ * --- Hardcoded Physical Foam Walls (bidirectional blocked cell borders) ---
+ * Format: { r1, c1, r2, c2 } — car cannot cross between (r1,c1) and (r2,c2).
+ *   Wall 1: (1,1) <-> (2,1)  horizontal foam wall above START (right column)
+ *   Wall 2: (0,0) <-> (0,1)  vertical foam wall left of END/Reward (top row)
+ * Outer edges (row < 0, row >= MAZE_ROWS, col < 0, col >= MAZE_COLS) are also blocked.
+ */
+#define MAZE_WALL_COUNT         2u
+#define MAZE_WALLS_INIT         { { 1u, 1u, 2u, 1u }, { 0u, 0u, 0u, 1u } }
 
 /* --- Timing Constants (ms) --- */
 #define BUZZER_WARNING_MS       3000u

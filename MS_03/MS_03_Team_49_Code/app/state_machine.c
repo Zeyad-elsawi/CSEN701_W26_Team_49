@@ -91,6 +91,33 @@ static bool cell_in_bounds(uint8_t row, uint8_t col)
     return row < MAZE_ROWS && col < MAZE_COLS;
 }
 
+static bool is_wall_between(uint8_t r1, uint8_t c1, uint8_t r2, uint8_t c2)
+{
+#if defined(MAZE_WALL_COUNT) && (MAZE_WALL_COUNT > 0u)
+    static const uint8_t walls[MAZE_WALL_COUNT][4] = MAZE_WALLS_INIT;
+    for (uint8_t i = 0u; i < MAZE_WALL_COUNT; i++) {
+        if ((r1 == walls[i][0] && c1 == walls[i][1] &&
+             r2 == walls[i][2] && c2 == walls[i][3]) ||
+            (r1 == walls[i][2] && c1 == walls[i][3] &&
+             r2 == walls[i][0] && c2 == walls[i][1])) {
+            return true;
+        }
+    }
+#else
+    (void)r1;
+    (void)c1;
+    (void)r2;
+    (void)c2;
+#endif
+    return false;
+}
+
+typedef enum {
+    MOVE_OK = 0,
+    MOVE_OUT_OF_BOUNDS,
+    MOVE_WALL_BLOCKED
+} move_check_t;
+
 static bool tracked_at_end(void)
 {
     return s_row == MAZE_END_ROW && s_col == MAZE_END_COL;
@@ -123,9 +150,9 @@ static void maybe_begin_reward(sm_actions_t *out)
     }
 }
 
-static bool calculate_move(move_dir_t dir, motor_cmd_t *cmd,
-                           uint8_t *row, uint8_t *col,
-                           car_heading_t *heading)
+static move_check_t calculate_move(move_dir_t dir, motor_cmd_t *cmd,
+                                   uint8_t *row, uint8_t *col,
+                                   car_heading_t *heading)
 {
     int next_row = (int)s_row;
     int next_col = (int)s_col;
@@ -143,7 +170,7 @@ static bool calculate_move(move_dir_t dir, motor_cmd_t *cmd,
         case HEADING_EAST:  next_col++; break;
         case HEADING_SOUTH: next_row++; break;
         case HEADING_WEST:  next_col--; break;
-        default: return false;
+        default: return MOVE_OUT_OF_BOUNDS;
         }
         break;
     case MOVE_DIR_DOWN:
@@ -154,7 +181,7 @@ static bool calculate_move(move_dir_t dir, motor_cmd_t *cmd,
         case HEADING_EAST:  next_col--; break;
         case HEADING_SOUTH: next_row--; break;
         case HEADING_WEST:  next_col++; break;
-        default: return false;
+        default: return MOVE_OUT_OF_BOUNDS;
         }
         break;
     case MOVE_DIR_LEFT:
@@ -168,17 +195,21 @@ static bool calculate_move(move_dir_t dir, motor_cmd_t *cmd,
         *heading = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
         break;
     default:
-        return false;
+        return MOVE_OUT_OF_BOUNDS;
     }
 
     if (next_row < 0 || next_col < 0 ||
         next_row >= (int)MAZE_ROWS || next_col >= (int)MAZE_COLS) {
-        return false;
+        return MOVE_OUT_OF_BOUNDS;
+    }
+
+    if (is_wall_between(s_row, s_col, (uint8_t)next_row, (uint8_t)next_col)) {
+        return MOVE_WALL_BLOCKED;
     }
 
     *row = (uint8_t)next_row;
     *col = (uint8_t)next_col;
-    return true;
+    return MOVE_OK;
 }
 
 static void reset_game(sm_actions_t *out)
@@ -321,10 +352,15 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             motor_cmd_t cmd;
             uint8_t row, col;
             car_heading_t heading;
-            if (!calculate_move(ev->data.dir, &cmd, &row, &col, &heading)) {
+            move_check_t chk = calculate_move(ev->data.dir, &cmd, &row, &col, &heading);
+            if (chk != MOVE_OK) {
                 char line[SM_TX_LINE_MAX_LEN];
-                (void)protocol_fmt_err(line, sizeof(line), "OUT_OF_BOUNDS");
+                const char *err_tag = (chk == MOVE_WALL_BLOCKED) ? "WALL_BLOCKED" : "OUT_OF_BOUNDS";
+                (void)protocol_fmt_err(line, sizeof(line), err_tag);
                 add_tx(out, line);
+                show_message(out,
+                             (chk == MOVE_WALL_BLOCKED) ? "WALL BLOCKED!" : "EDGE BLOCKED!",
+                             "Turn around");
                 break;
             }
 
@@ -499,8 +535,9 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             case HEADING_WEST:  s_pending_col++; break;
             default: break;
             }
-            /* The reward retreat is best-effort at a boundary. */
-            if (!cell_in_bounds(s_pending_row, s_pending_col)) {
+            /* The reward retreat is best-effort at a boundary or wall. */
+            if (!cell_in_bounds(s_pending_row, s_pending_col) ||
+                is_wall_between(s_row, s_col, s_pending_row, s_pending_col)) {
                 s_pending_row = s_row;
                 s_pending_col = s_col;
             }

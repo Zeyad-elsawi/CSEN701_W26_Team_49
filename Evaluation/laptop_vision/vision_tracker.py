@@ -76,6 +76,15 @@ class VisionTracker:
         self.maze_rows = maze_rows
         self.maze_cols = maze_cols
         self.car_marker_id = car_marker_id
+        try:
+            layout = _cal.read_maze_layout()
+            self._start_cell = (layout["start"][0], layout["start"][1])
+            self._end_cell = (layout["end"][0], layout["end"][1])
+            self._walls = list(layout["walls"])
+        except Exception:
+            self._start_cell = (maze_rows - 1, 0)
+            self._end_cell = (0, maze_cols - 1)
+            self._walls = []
         self._state: VisionState = {
             "visible": False,
             "row": None,
@@ -155,7 +164,7 @@ class VisionTracker:
                 pts = self._cal.get("image_points")
                 if pts and len(pts) == 4:
                     rebuilt = _cal.homography_from_points(
-                        pts, self.maze_rows, self.maze_cols)
+                        pts, self.maze_rows, self.maze_cols, preserve_order=True)
                 if rebuilt is not None:
                     self._H = rebuilt
                     print(f"[vision] calibration.json was made for "
@@ -320,9 +329,10 @@ class VisionTracker:
         found = _cal.corner_markers_from_detection(corners, ids)
         if found is None:
             return None
-        points = [found[mid] for mid in sorted(found)]
+        # Preserve exact physical board corner IDs: TL=4, TR=3, BR=1, BL=2
+        points = [found[mid] for mid in _cal.CORNER_IDS]
         return _cal.homography_from_points(points, self.maze_rows,
-                                           self.maze_cols)
+                                           self.maze_cols, preserve_order=True)
 
     def _detect_car(self, corners, ids, H):
         if ids is None:
@@ -444,6 +454,18 @@ class VisionTracker:
                 for r in range(self.maze_rows + 1):
                     self._warp_line_inv(H_inv, (0, r * cell_px),
                                         (w, r * cell_px), vis)
+                # Draw hardcoded physical foam walls in thick red
+                for (r1, c1), (r2, c2) in self._walls:
+                    if r1 == r2 and abs(c1 - c2) == 1:
+                        x = max(c1, c2) * cell_px
+                        self._warp_line_inv(H_inv, (x, r1 * cell_px),
+                                            (x, (r1 + 1) * cell_px), vis,
+                                            color=(0, 45, 255), thickness=6)
+                    elif c1 == c2 and abs(r1 - r2) == 1:
+                        y = max(r1, r2) * cell_px
+                        self._warp_line_inv(H_inv, (c1 * cell_px, y),
+                                            ((c1 + 1) * cell_px, y), vis,
+                                            color=(0, 45, 255), thickness=6)
                 # Label every grid cell (r,c) + START / FINISH
                 for r in range(self.maze_rows):
                     for c in range(self.maze_cols):
@@ -452,9 +474,9 @@ class VisionTracker:
                         pt = cv2.perspectiveTransform(
                             np.float32([[[cx, cy]]]), H_inv)[0][0]
                         label = f"r{r}c{c}"
-                        if r == self.maze_rows - 1 and c == 0:
+                        if (r, c) == self._start_cell:
                             label += " START"
-                        elif r == 0 and c == self.maze_cols - 1:
+                        elif (r, c) == self._end_cell:
                             label += " END"
                         tx, ty = int(pt[0]) - 22, int(pt[1]) + 5
                         cv2.putText(vis, label, (tx, ty),
@@ -506,12 +528,13 @@ class VisionTracker:
         return vis
 
     @staticmethod
-    def _warp_line_inv(H_inv, p0, p1, vis) -> None:
+    def _warp_line_inv(H_inv, p0, p1, vis,
+                       color=(190, 210, 0), thickness: int = 2) -> None:
         pts = np.float32([p0, p1]).reshape(-1, 1, 2)
         img_pts = cv2.perspectiveTransform(pts, H_inv)
         a = tuple(int(v) for v in img_pts[0][0])
         b = tuple(int(v) for v in img_pts[1][0])
-        cv2.line(vis, a, b, (190, 210, 0), 2, cv2.LINE_AA)
+        cv2.line(vis, a, b, color, thickness, cv2.LINE_AA)
 
     @staticmethod
     def _warp_line(H, p0, p1, vis) -> None:
@@ -622,16 +645,17 @@ class VisionTracker:
             print("[2] debounce: stray frames must NOT change the cell")
             reset()
             force_time(200.0)
+            target_r, target_c = rows - 1, cols - 1
             feed(scene((0, 0)), ACQUIRE_FRAMES + 1)
-            feed(scene((1, 3)), CHANGE_FRAMES - 1)
+            feed(scene((target_r, target_c)), CHANGE_FRAMES - 1)
             st = state()
             check("stays (0,0) after 4 stray frames",
                   st["row"] == 0 and st["col"] == 0,
                   f"got row={st['row']} col={st['col']}")
-            feed(scene((1, 3)), 1)
+            feed(scene((target_r, target_c)), 1)
             st = state()
             check("changes after 5 consistent frames",
-                  st["row"] == 1 and st["col"] == 3,
+                  st["row"] == target_r and st["col"] == target_c,
                   f"got row={st['row']} col={st['col']}")
 
             print("[3] out-of-bounds marker is rejected (-> lost)")
@@ -680,10 +704,11 @@ class VisionTracker:
             print("[6] corner markers missing -> stored H still works")
             reset()
             force_time(700.0)
-            feed(scene((1, 2), with_corners=False), ACQUIRE_FRAMES + 1)
+            t6_r, t6_c = min(1, rows - 1), cols - 1
+            feed(scene((t6_r, t6_c), with_corners=False), ACQUIRE_FRAMES + 1)
             st = state()
-            check("cell (1,2) from calibration.json only",
-                  st["visible"] and st["row"] == 1 and st["col"] == 2,
+            check(f"cell ({t6_r},{t6_c}) from calibration.json only",
+                  st["visible"] and st["row"] == t6_r and st["col"] == t6_c,
                   f"got {st}")
 
             print("[7] camera stops delivering frames -> must not stay visible")

@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from laptop_web.app import create_app  # noqa: E402
 from laptop_web.serial_bridge import (MSG_AUTH_FAILED, MSG_CODE_INVALID,  # noqa: E402
+                                      MSG_OUT_OF_BOUNDS, MSG_WALL_BLOCKED,
                                       MSG_WIN, MockBridge)
 
 failures = 0
@@ -65,17 +66,29 @@ def main() -> int:
     check("auth failed message", wait_for(b, lambda s: s["message"] == MSG_AUTH_FAILED and s["message_seq"] > seq))
     c.post("/api/mock/orb", json={"on": True})
 
-    # --- Move + vision SYNCED (start (rows-1,0) facing N -> up = row-1)
+    # --- Hardcoded wall & edge protection at START (2,1) facing North
+    seq = b.snapshot()["message_seq"]
+    c.post("/api/move", json={"dir": "up"})           # blocked by Wall 1: (1,1) <-> (2,1)
+    check("wall 1 blocks UP from START", wait_for(b, lambda s: s["message"] == MSG_WALL_BLOCKED and s["message_seq"] > seq))
+    check("car did not move through wall", [b.snapshot()[k] for k in ("row", "col", "heading")] == start)
+
+    seq = b.snapshot()["message_seq"]
+    c.post("/api/move", json={"dir": "down"})         # blocked by bottom edge
+    check("edge blocks DOWN from START", wait_for(b, lambda s: s["message"] == MSG_OUT_OF_BOUNDS and s["message_seq"] > seq))
+
+    # --- Valid move + vision SYNCED: pivot left (West) -> UP moves (2,1) -> (2,0)
+    c.post("/api/move", json={"dir": "left"})
+    check("pivoted to face West", wait_for(b, lambda s: s["heading"] == 3 and s["state_name"] == "READY"))
     c.post("/api/move", json={"dir": "up"})
     check("moving state", wait_for(b, lambda s: s["moving"], 2.0))
     check("synced after step", wait_for(b, lambda s: s["vision"] == "SYNCED" and s["state_name"] == "READY"))
-    check("row decreased", b.snapshot()["row"] == start[0] - 1)
+    check("moved to (2,0)", (b.snapshot()["row"], b.snapshot()["col"]) == (2, 0))
 
-    # --- Desync
-    c.post("/api/move", json={"dir": "right"})        # pivot to face East
-    wait_for(b, lambda s: s["heading"] == 1 and s["state_name"] == "READY")
+    # --- Desync: pivot right (North) -> slip + UP toward open (1,0)
+    c.post("/api/move", json={"dir": "right"})        # pivot to face North
+    wait_for(b, lambda s: s["heading"] == 0 and s["state_name"] == "READY")
     c.post("/api/mock/slip")
-    c.post("/api/move", json={"dir": "up"})           # col+1 virtually, camera slips
+    c.post("/api/move", json={"dir": "up"})           # row-1 virtually, camera slips
     check("desync detected", wait_for(b, lambda s: s["state_name"] == "DESYNC_PAUSE", 5.0))
     check("desync recovers to READY", wait_for(b, lambda s: s["state_name"] == "READY" and s["vision"] == "SYNCED", 4.0))
 

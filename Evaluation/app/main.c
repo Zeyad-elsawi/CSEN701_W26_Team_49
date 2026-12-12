@@ -185,6 +185,56 @@ static void do_reset(void)
     lcd_show("Team 49 - Eval", "Locked: 4915");
 }
 
+static bool is_wall_between(uint8_t r1, uint8_t c1, uint8_t r2, uint8_t c2)
+{
+#if defined(MAZE_WALL_COUNT) && (MAZE_WALL_COUNT > 0u)
+    static const uint8_t walls[MAZE_WALL_COUNT][4] = MAZE_WALLS_INIT;
+    for (uint8_t i = 0u; i < MAZE_WALL_COUNT; i++) {
+        if ((r1 == walls[i][0] && c1 == walls[i][1] &&
+             r2 == walls[i][2] && c2 == walls[i][3]) ||
+            (r1 == walls[i][2] && c1 == walls[i][3] &&
+             r2 == walls[i][0] && c2 == walls[i][1])) {
+            return true;
+        }
+    }
+#else
+    (void)r1;
+    (void)c1;
+    (void)r2;
+    (void)c2;
+#endif
+    return false;
+}
+
+typedef enum {
+    MOVE_OK = 0,
+    MOVE_OUT_OF_BOUNDS,
+    MOVE_WALL_BLOCKED
+} move_check_t;
+
+static move_check_t check_move_allowed(move_dir_t dir)
+{
+    static const int8_t dr[4] = { -1, 0, 1, 0 }; /* N, E, S, W */
+    static const int8_t dc[4] = {  0, 1, 0, -1 };
+
+    if (dir == MOVE_DIR_LEFT || dir == MOVE_DIR_RIGHT) {
+        return MOVE_OK; /* In-place 90-deg pivot never crosses a wall */
+    }
+    if (dir != MOVE_DIR_UP && dir != MOVE_DIR_DOWN) {
+        return MOVE_OUT_OF_BOUNDS;
+    }
+    int8_t s = (dir == MOVE_DIR_UP) ? 1 : -1;
+    int16_t nr = (int16_t)g_row + s * dr[g_heading];
+    int16_t nc = (int16_t)g_col + s * dc[g_heading];
+    if (nr < 0 || nr >= (int16_t)MAZE_ROWS || nc < 0 || nc >= (int16_t)MAZE_COLS) {
+        return MOVE_OUT_OF_BOUNDS;
+    }
+    if (is_wall_between(g_row, g_col, (uint8_t)nr, (uint8_t)nc)) {
+        return MOVE_WALL_BLOCKED;
+    }
+    return MOVE_OK;
+}
+
 static void apply_virtual_step(move_dir_t dir)
 {
     static const int8_t dr[4] = { -1, 0, 1, 0 }; /* N, E, S, W */
@@ -198,7 +248,8 @@ static void apply_virtual_step(move_dir_t dir)
         int8_t s = (dir == MOVE_DIR_UP) ? 1 : -1;
         int16_t nr = (int16_t)g_row + s * dr[g_heading];
         int16_t nc = (int16_t)g_col + s * dc[g_heading];
-        if (nr >= 0 && nr < (int16_t)MAZE_ROWS && nc >= 0 && nc < (int16_t)MAZE_COLS) {
+        if (nr >= 0 && nr < (int16_t)MAZE_ROWS && nc >= 0 && nc < (int16_t)MAZE_COLS &&
+            !is_wall_between(g_row, g_col, (uint8_t)nr, (uint8_t)nc)) {
             g_row = (uint8_t)nr;
             g_col = (uint8_t)nc;
         }
@@ -263,6 +314,19 @@ static void handle_event(const sys_event_t *ev, uint32_t t_ms)
             }
             if (g_state != SM_READY) {
                 break; /* Ignore while moving/paused/won */
+            }
+            {
+                move_check_t chk = check_move_allowed(ev->data.dir);
+                if (chk != MOVE_OK) {
+                    const char *err_tag = (chk == MOVE_WALL_BLOCKED)
+                        ? "WALL_BLOCKED" : "OUT_OF_BOUNDS";
+                    if (protocol_fmt_err(buf, sizeof(buf), err_tag) > 0u) {
+                        tx_send(buf);
+                    }
+                    lcd_show((chk == MOVE_WALL_BLOCKED) ? "WALL BLOCKED!" : "EDGE BLOCKED!",
+                             "Turn around");
+                    break;
+                }
             }
             g_step_dir = ev->data.dir;
             if (g_step_dir == MOVE_DIR_UP) {

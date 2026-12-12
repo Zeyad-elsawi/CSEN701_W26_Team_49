@@ -32,6 +32,8 @@ from laptop_web.mock_pico import FollowTracker, MockPico, MockTracker  # noqa: E
 MSG_CODE_INVALID = "CODE INVALID: ACCESS DENIED."
 MSG_AUTH_FAILED = "AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE."
 MSG_WIN = "You have successfully completed the maze!"
+MSG_WALL_BLOCKED = "WALL BLOCKED: Path obstructed — turn around!"
+MSG_OUT_OF_BOUNDS = "EDGE BLOCKED: Maze boundary — turn around!"
 
 PING_PERIOD_S = 2.0
 PONG_TIMEOUT_S = 6.0
@@ -44,23 +46,44 @@ _BLOCKING_STATES = {"MOVING_STEP"}
 
 
 def load_maze_config() -> dict:
-    """Read MAZE_ROWS / MAZE_COLS from app/config.h (single source of truth)."""
-    rows, cols = 2, 4
+    """Read maze dimensions, start/end, and hardcoded walls from app/config.h."""
+    rows, cols = 3, 2
+    start_r, start_c, start_h = 2, 1, 0
+    end_r, end_c = 0, 1
+    walls: list = []
     path = os.path.join(_CODE_DIR, "app", "config.h")
     try:
         with open(path, "r", encoding="utf-8") as f:
             text = f.read()
-        m = re.search(r"#define\s+MAZE_ROWS\s+(\d+)u?", text)
-        if m:
-            rows = int(m.group(1))
-        m = re.search(r"#define\s+MAZE_COLS\s+(\d+)u?", text)
-        if m:
-            cols = int(m.group(1))
+
+        def _parse_int(name: str, default: int) -> int:
+            m = re.search(rf"#define\s+{name}\s+(\d+)u?", text)
+            return int(m.group(1)) if m else default
+
+        rows = _parse_int("MAZE_ROWS", rows)
+        cols = _parse_int("MAZE_COLS", cols)
+        start_r = _parse_int("MAZE_START_ROW", rows - 1)
+        start_c = _parse_int("MAZE_START_COL", 0)
+        start_h = _parse_int("MAZE_START_HEADING", 0)
+        end_r = _parse_int("MAZE_END_ROW", 0)
+        end_c = _parse_int("MAZE_END_COL", cols - 1)
+
+        m_walls = re.search(r"#define\s+MAZE_WALLS_INIT\s+\{(.+)\}", text)
+        if m_walls:
+            for a, b, c, d in re.findall(
+                r"\{\s*(\d+)u?\s*,\s*(\d+)u?\s*,\s*(\d+)u?\s*,\s*(\d+)u?\s*\}",
+                m_walls.group(1),
+            ):
+                walls.append([[int(a), int(b)], [int(c), int(d)]])
     except OSError:
         pass
-    # Defaults mirror config.h: START bottom-left facing N, END top-right.
-    return {"rows": rows, "cols": cols,
-            "start": [rows - 1, 0, 0], "end": [0, cols - 1]}
+    return {
+        "rows": rows,
+        "cols": cols,
+        "start": [start_r, start_c, start_h],
+        "end": [end_r, end_c],
+        "walls": walls,
+    }
 
 
 def make_tracker(no_vision: bool, fallback_provider, camera_index: int = 0):
@@ -184,6 +207,10 @@ class BaseBridge:
             self._set_message(MSG_CODE_INVALID)
         elif cmd == "ERR" and t[1:] == ["AUTH_FAILED"]:
             self._set_message(MSG_AUTH_FAILED)
+        elif cmd == "ERR" and t[1:] == ["WALL_BLOCKED"]:
+            self._set_message(MSG_WALL_BLOCKED)
+        elif cmd == "ERR" and t[1:] == ["OUT_OF_BOUNDS"]:
+            self._set_message(MSG_OUT_OF_BOUNDS)
         elif cmd == "ERR":
             self._set_message("Pico error: " + " ".join(t[1:])[:40])
         elif cmd == "AUTH" and len(t) == 2 and t[1] in ("0", "1"):
@@ -516,7 +543,8 @@ class MockBridge(BaseBridge):
         super().__init__(tracker=None, vision_source="mock")
         m = self.maze
         self.pico = MockPico(self.handle_line, m["rows"], m["cols"],
-                             tuple(m["start"]), tuple(m["end"]))
+                             tuple(m["start"]), tuple(m["end"]),
+                             walls=m.get("walls", []))
         self.tracker = MockTracker(self.pico)
         self._state["link"] = "mock"
 

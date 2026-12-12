@@ -156,10 +156,42 @@ function flashButton(dir) {
   setTimeout(() => b.classList.remove("pressed"), 220);
 }
 
+const HEADING_DELTA = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // N, E, S, W
+
+function hasWallBetween(cfg, r1, c1, r2, c2) {
+  const walls = (cfg && cfg.walls) || [];
+  for (const w of walls) {
+    if ((w[0][0] === r1 && w[0][1] === c1 && w[1][0] === r2 && w[1][1] === c2) ||
+        (w[1][0] === r1 && w[1][1] === c1 && w[0][0] === r2 && w[0][1] === c2)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function checkBlockedMove(s, dir) {
+  if (!s || !s.config || (dir !== "up" && dir !== "down")) return null;
+  const h = ((s.heading || 0) % 4 + 4) % 4;
+  const [dr, dc] = HEADING_DELTA[h];
+  const sign = dir === "up" ? 1 : -1;
+  const nr = s.row + sign * dr;
+  const nc = s.col + sign * dc;
+  if (nr < 0 || nr >= s.config.rows || nc < 0 || nc >= s.config.cols) return "edge";
+  if (hasWallBetween(s.config, s.row, s.col, nr, nc)) return "wall";
+  return null;
+}
+
 function drive(dir) {
   const b = document.querySelector(`.dpad button[data-dir="${dir}"]`);
   if (!b || b.disabled) return;
   flashButton(dir);
+  const blocked = st && st.orb !== false ? checkBlockedMove(st, dir) : null;
+  if (blocked) {
+    flashWalls();
+    speak(blocked === "wall" ? "Wall ahead, blocked" : "Boundary ahead, blocked");
+    post("/api/move", { dir });
+    return;
+  }
   wheelAction(dir);
   if (!st || st.orb !== false) speak(DIR_VOICE[dir]);
   post("/api/move", { dir });
@@ -171,15 +203,73 @@ function buildMaze(cfg) {
   const car = $("car");
   maze.querySelectorAll(".cell").forEach((c) => c.remove());
   maze.style.gridTemplateColumns = `repeat(${cfg.cols}, 1fr)`;
+  maze.classList.toggle("portrait", cfg.rows > cfg.cols);
+  maze.querySelectorAll(".wall-bar, .aruco").forEach((e) => e.remove());
   for (let r = 0; r < cfg.rows; r++) {
     for (let c = 0; c < cfg.cols; c++) {
       const cell = document.createElement("div");
       cell.className = "cell";
       if (r === cfg.start[0] && c === cfg.start[1]) { cell.classList.add("start"); cell.textContent = "START"; }
-      if (r === cfg.end[0] && c === cfg.end[1]) { cell.classList.add("end"); cell.textContent = "FINISH"; }
+      if (r === cfg.end[0] && c === cfg.end[1]) { cell.classList.add("end"); cell.textContent = "REWARD"; }
+      const id = document.createElement("span");
+      id.className = "cell-id";
+      id.textContent = `r${r}c${c}`;
+      cell.appendChild(id);
       maze.insertBefore(cell, car);
     }
   }
+  // physical foam walls, drawn as bars on the shared cell border (positioned in layoutWalls)
+  (cfg.walls || []).forEach((w) => {
+    const bar = document.createElement("div");
+    const vertical = w[0][0] === w[1][0];          // same row -> wall is a vertical line
+    bar.className = "wall-bar " + (vertical ? "v" : "h");
+    bar.dataset.a = w[0].join(",");
+    bar.dataset.b = w[1].join(",");
+    maze.insertBefore(bar, car);
+  });
+  // ArUco corner tags (TL, TR, BR, BL)
+  [["tl", 4], ["tr", 3], ["br", 1], ["bl", 2]].forEach(([pos, id]) => {
+    const t = document.createElement("div");
+    t.className = "aruco " + pos;
+    t.textContent = id;
+    maze.insertBefore(t, car);
+  });
+}
+
+function layoutWalls() {
+  const maze = $("maze");
+  if (!st || !st.config) return;
+  const cols = st.config.cols;
+  const cells = maze.querySelectorAll(".cell");
+  const T = 10;                                    // wall thickness (px)
+  maze.querySelectorAll(".wall-bar").forEach((bar) => {
+    const [r1, c1] = bar.dataset.a.split(",").map(Number);
+    const [r2, c2] = bar.dataset.b.split(",").map(Number);
+    const a = cells[r1 * cols + c1];
+    const b = cells[r2 * cols + c2];
+    if (!a || !b) return;
+    if (r1 === r2) {                                 // vertical bar between side-by-side cells
+      const x = (Math.max(a.offsetLeft, b.offsetLeft) + Math.min(a.offsetLeft, b.offsetLeft) + a.offsetWidth) / 2;
+      bar.style.left = `${x - T / 2}px`;
+      bar.style.top = `${a.offsetTop}px`;
+      bar.style.width = `${T}px`;
+      bar.style.height = `${a.offsetHeight}px`;
+    } else {                                         // horizontal bar between stacked cells
+      const y = (Math.max(a.offsetTop, b.offsetTop) + Math.min(a.offsetTop, b.offsetTop) + a.offsetHeight) / 2;
+      bar.style.left = `${a.offsetLeft}px`;
+      bar.style.top = `${y - T / 2}px`;
+      bar.style.width = `${a.offsetWidth}px`;
+      bar.style.height = `${T}px`;
+    }
+  });
+}
+
+function flashWalls() {
+  document.querySelectorAll(".wall-bar").forEach((b) => {
+    b.classList.remove("hit");
+    void b.offsetWidth;
+    b.classList.add("hit");
+  });
 }
 
 function placeCar(s) {
@@ -228,7 +318,7 @@ function render(s) {
   const camTab = $("cam-tab");
   if (camTab) camTab.classList.toggle("hidden", s.vision_source !== "camera");
 
-  const gk = `${s.config.rows}x${s.config.cols}`;
+  const gk = `${s.config.rows}x${s.config.cols}:${JSON.stringify(s.config.walls || [])}`;
   if (gk !== gridKey) { gridKey = gk; buildMaze(s.config); }
 
   const locked = s.phase === "locked";
@@ -237,7 +327,7 @@ function render(s) {
   $("win-overlay").classList.toggle("hidden", s.phase !== "won");
   $("mock-panel").classList.toggle("hidden", s.mode !== "mock");
 
-  if (!locked) placeCar(s);
+  if (!locked) { placeCar(s); layoutWalls(); }
 
   const [text, cls] = visionText(s);
   const banner = $("status-banner");
@@ -313,7 +403,7 @@ function init() {
       if (!e.repeat) drive(KEY_TO_DIR[e.key]);
     }
   });
-  window.addEventListener("resize", () => { if (st && st.phase !== "locked") placeCar(st); });
+  window.addEventListener("resize", () => { if (st && st.phase !== "locked") { placeCar(st); layoutWalls(); } });
 
   fetch("/api/state").then((r) => r.json()).then(render).catch(() => {});
   connectStream();
