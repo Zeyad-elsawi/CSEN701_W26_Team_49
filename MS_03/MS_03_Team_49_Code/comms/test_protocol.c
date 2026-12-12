@@ -32,7 +32,7 @@ static void test_parse_valid(void)
     CHECK(protocol_parse_line("MOVE R\n", &ev) && ev.data.dir == MOVE_DIR_RIGHT);
     CHECK(protocol_parse_line("CELL 0 0", &ev) && ev.type == EV_VISION_CELL &&
           ev.data.cell.row == 0 && ev.data.cell.col == 0);
-    CHECK(protocol_parse_line("CELL 1 3", &ev) && ev.data.cell.row == 1 && ev.data.cell.col == 3);
+    CHECK(protocol_parse_line("CELL 2 1", &ev) && ev.data.cell.row == 2 && ev.data.cell.col == 1);
     CHECK(protocol_parse_line("LOST", &ev) && ev.type == EV_VISION_LOST);
     CHECK(protocol_parse_line("RESET\n", &ev) && ev.type == EV_CMD_RESET);
     CHECK(protocol_parse_line("PING", &ev) && ev.type == EV_CMD_PING);
@@ -43,7 +43,7 @@ static void test_parse_invalid(void)
     static const char *bad[] = {
         "", "\n", " ", "KEY", "KEY 12", "KEY 12345", "KEY 49a5", "KEY  4915", "KEY 4915 x",
         "key 4915", "KEY -123", "MOVE", "MOVE X", "MOVE UU", "MOVE u", "MOVE U D",
-        "CELL", "CELL 1", "CELL 1 2 3", "CELL 9 9", "CELL 2 0", "CELL 0 4", "CELL -1 0",
+        "CELL", "CELL 1", "CELL 1 2 3", "CELL 9 9", "CELL 3 0", "CELL 0 2", "CELL -1 0",
         "CELL a b", "CELL 1000 0", "LOST now", "RESET 1", "PING x", "HELLO", "lost",
         " KEY 4915", "KEY 4915 ", "KEY\t4915"
     };

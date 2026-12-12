@@ -217,9 +217,15 @@ static void test_task(void *arg)
     (void) arg;
     vTaskDelay(pdMS_TO_TICKS(200));   /* let every task start */
 
-    printf("\n[1] Unlock + first step\n");
+    printf("\n[1] Unlock + hardcoded wall block + first valid step\n");
     unlock_and_hold_orb();
-    full_step(MOVE_DIR_UP, STEP_FORWARD_MS, 0, 0, "UP");
+    send_move(MOVE_DIR_UP);   /* START (2,1) facing N: Wall 1 (1,1)<->(2,1) is ahead */
+    CHECK(expect_line("ERR WALL_BLOCKED", NULL, 500u), "UP into Wall 1 -> ERR WALL_BLOCKED");
+    CHECK(!s_driving, "wall block: motors never started");
+    send_move(MOVE_DIR_DOWN); /* bottom edge behind START */
+    CHECK(expect_line("ERR OUT_OF_BOUNDS", NULL, 500u), "DOWN off the board -> ERR OUT_OF_BOUNDS");
+    full_step(MOVE_DIR_LEFT, PIVOT_90_DEG_MS, 2, 1, "LEFT -> face west");
+    full_step(MOVE_DIR_UP, STEP_FORWARD_MS, 2, 0, "UP -> (2,0)");
 
     printf("\n[2] Lift hand while the car is IDLE, put it back, move again\n");
     press_orb(false);
@@ -227,7 +233,7 @@ static void test_task(void *arg)
     vTaskDelay(pdMS_TO_TICKS(100));
     press_orb(true);
     CHECK(expect_line("AUTH 1", NULL, 500u), "hand back -> AUTH 1");
-    full_step(MOVE_DIR_RIGHT, PIVOT_90_DEG_MS, 0, 0, "RIGHT after orb off/on");
+    full_step(MOVE_DIR_RIGHT, PIVOT_90_DEG_MS, 2, 0, "RIGHT after orb off/on");
 
     printf("\n[3] Web RESET in the middle of a step stops the car fast\n");
     send_move(MOVE_DIR_UP);
@@ -245,17 +251,20 @@ static void test_task(void *arg)
     press_orb(false);
     vTaskDelay(pdMS_TO_TICKS(100));
     unlock_and_hold_orb();
-    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 0, 0, "UP    -> (0,0)");
-    full_step(MOVE_DIR_RIGHT, PIVOT_90_DEG_MS, 0, 0, "RIGHT -> face east");
-    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 0, 1, "UP    -> (0,1)");
-    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 0, 2, "UP    -> (0,2)");
+    full_step(MOVE_DIR_LEFT,  PIVOT_90_DEG_MS, 2, 1, "LEFT  -> face west");
+    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 2, 0, "UP    -> (2,0)");
+    full_step(MOVE_DIR_RIGHT, PIVOT_90_DEG_MS, 2, 0, "RIGHT -> face north");
+    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 1, 0, "UP    -> (1,0)");
+    full_step(MOVE_DIR_RIGHT, PIVOT_90_DEG_MS, 1, 0, "RIGHT -> face east");
+    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 1, 1, "UP    -> (1,1)");
+    full_step(MOVE_DIR_LEFT,  PIVOT_90_DEG_MS, 1, 1, "LEFT  -> face north");
 
-    /* Last step: the car presses the limit switch as it arrives. */
+    /* Last step (1,1) -> (0,1): the car presses the limit switch as it arrives. */
     send_move(MOVE_DIR_UP);
     vTaskDelay(pdMS_TO_TICKS(STEP_FORWARD_MS - 100u));
     s_limit_next = LIMIT_SWITCH_EVENT_TRIGGERED;
     CHECK(expect_line("STEP_DONE", NULL, 1000u), "last step ends at the limit switch");
-    send_cell(0, MAZE_END_COL);
+    send_cell(MAZE_END_ROW, MAZE_END_COL);
     vTaskDelay(pdMS_TO_TICKS(300));
     CHECK(s_rgb == RGB_COLOR_BLUE, "reward: RGB blue");
     CHECK(s_magnet == 0, "reward: electromagnet released (plate drops)");
