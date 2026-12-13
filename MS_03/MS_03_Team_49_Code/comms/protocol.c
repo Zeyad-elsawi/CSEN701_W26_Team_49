@@ -151,9 +151,10 @@ bool protocol_parse_line(const char *line, sys_event_t *out_event)
     }
 
     if (n == 1u) {
-        if (strcmp(tok[0], "LOST") == 0)  { out_event->type = EV_VISION_LOST; return true; }
-        if (strcmp(tok[0], "RESET") == 0) { out_event->type = EV_CMD_RESET;   return true; }
-        if (strcmp(tok[0], "PING") == 0)  { out_event->type = EV_CMD_PING;    return true; }
+        if (strcmp(tok[0], "LOST") == 0)       { out_event->type = EV_VISION_LOST;    return true; }
+        if (strcmp(tok[0], "RESET") == 0)      { out_event->type = EV_CMD_RESET;      return true; }
+        if (strcmp(tok[0], "AUTO_RESET") == 0) { out_event->type = EV_CMD_AUTO_RESET; return true; }
+        if (strcmp(tok[0], "PING") == 0)       { out_event->type = EV_CMD_PING;       return true; }
     }
 
     return false;

@@ -98,11 +98,17 @@ def main() -> int:
     c.post("/api/mock/marker", json={"visible": True})
     check("marker recovered", wait_for(b, lambda s: s["state_name"] == "READY", 3.0))
 
-    # --- Win
+    # --- Auto-reset rejected when NOT at reward end
+    check("auto_reset blocked away from end", c.post("/api/auto_reset").status_code == 400)
+
+    # --- Win + Auto-Reset return sequence (D, D, R, U, L -> KEYPAD_LOCKED at START)
     c.post("/api/mock/win")
     check("win message", wait_for(b, lambda s: s["phase"] == "won" and s["message"] == MSG_WIN, 5.0))
+    check("auto_reset accepted at reward end", c.post("/api/auto_reset").status_code == 200)
+    check("auto_reset -> locked after 5 steps", wait_for(b, lambda s: s["phase"] == "locked" and s["state_name"] == "KEYPAD_LOCKED", 5.0))
+    check("auto_reset -> START", [b.snapshot()[k] for k in ("row", "col", "heading")] == start)
 
-    # --- Reset
+    # --- Immediate Reset (still available for sync)
     c.post("/api/reset")
     check("reset -> locked", wait_for(b, lambda s: s["phase"] == "locked" and s["state_name"] == "KEYPAD_LOCKED"))
     check("reset -> START", [b.snapshot()[k] for k in ("row", "col", "heading")] == start)

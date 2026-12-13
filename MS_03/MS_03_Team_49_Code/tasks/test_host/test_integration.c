@@ -268,12 +268,17 @@ static void test_task(void *arg)
     CHECK(s_servo == 90, "reward: servo at 90 deg");
 
     const int drives_before = s_drive_count;
-    const bool won = expect_line("WIN", "ERR RETREAT_ABORTED", SERVO_REWARD_MS + STEP_BACKWARD_MS + 1500u);
-    printf("        back step ran %lu ms (expected %lu)\n",
-           (unsigned long) last_drive_ms(), (unsigned long) STEP_BACKWARD_MS);
-    CHECK(s_drive_count == drives_before + 1, "reward: car made the 1 step back");
-    CHECK(won && strncmp(s_last_line, "WIN", 3) == 0, "WIN reported (retreat not aborted)");
+    const bool won = expect_line("WIN", NULL, SERVO_REWARD_MS + 1500u);
+    vTaskDelay(pdMS_TO_TICKS(50)); /* let lower-priority feedback_task apply servo 0 deg */
+    CHECK(s_drive_count == drives_before, "reward: car stays in reward cell (no auto step-back)");
+    CHECK(won && strncmp(s_last_line, "WIN", 3) == 0, "WIN reported after servo");
     CHECK(s_servo == 0, "servo returned to 0 deg");
+
+    printf("\n[5] Auto-Reset from Reward cell runs 5 steps (R,R,Right,F,Left) -> KEYPAD_LOCKED\n");
+    send_simple(EV_CMD_AUTO_RESET);
+    const uint32_t auto_budget_ms = 3u * STEP_BACKWARD_MS + 2u * PIVOT_90_DEG_MS + 2500u;
+    CHECK(expect_line("STATE KEYPAD_LOCKED", NULL, auto_budget_ms), "auto-reset completes -> KEYPAD_LOCKED");
+    CHECK(s_drive_count == drives_before + 5, "auto-reset ran all 5 return maneuvers");
 
     printf("\n==== %d/%d checks passed ====\n", s_checks - s_failures, s_checks);
     fflush(stdout);

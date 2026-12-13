@@ -77,7 +77,8 @@ typedef enum {
     /* From comm_task (parsed from Laptop USB-Serial) */
     EV_CMD_KEY,          /* uses data.code */
     EV_CMD_MOVE,         /* uses data.dir */
-    EV_CMD_RESET,        /* Web Reset button */
+    EV_CMD_RESET,        /* Immediate reset (sync / emergency) */
+    EV_CMD_AUTO_RESET,   /* Automatic 5-step return to START (only at reward end) */
     EV_CMD_PING,         /* Heartbeat check */
     EV_VISION_CELL,      /* uses data.cell (row, col) */
     EV_VISION_LOST,      /* ArUco marker not visible */

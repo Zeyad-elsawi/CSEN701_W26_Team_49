@@ -34,6 +34,7 @@ MSG_AUTH_FAILED = "AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE."
 MSG_WIN = "You have successfully completed the maze!"
 MSG_WALL_BLOCKED = "WALL BLOCKED: Path obstructed — turn around!"
 MSG_OUT_OF_BOUNDS = "EDGE BLOCKED: Maze boundary — turn around!"
+MSG_NOT_AT_END = "AUTO RESET is only available at the Reward end!"
 
 PING_PERIOD_S = 2.0
 PONG_TIMEOUT_S = 6.0
@@ -221,6 +222,8 @@ class BaseBridge:
             self._set_message(MSG_WALL_BLOCKED)
         elif cmd == "ERR" and t[1:] == ["OUT_OF_BOUNDS"]:
             self._set_message(MSG_OUT_OF_BOUNDS)
+        elif cmd == "ERR" and t[1:] == ["NOT_AT_END"]:
+            self._set_message(MSG_NOT_AT_END)
         elif cmd == "ERR":
             self._set_message("Pico error: " + " ".join(t[1:])[:40])
         elif cmd == "AUTH" and len(t) == 2 and t[1] in ("0", "1"):
@@ -257,6 +260,8 @@ class BaseBridge:
             with self._lock:
                 if self._state["phase"] == "locked":
                     kw["phase"] = "play"   # page/bridge joined mid-game
+                elif self._state["phase"] == "won" and name == "MOVING_STEP":
+                    kw["phase"] = "play"   # hide win overlay during auto-reset return
         if name == "READY" and prev in ("DESYNC_PAUSE", "MARKER_LOST"):
             kw["vision"] = "SYNCED"        # recovered / snapped to camera
         if name != "MARKER_LOST" and prev == "MARKER_LOST":
@@ -290,6 +295,22 @@ class BaseBridge:
                      moving=False, row=s[0], col=s[1], heading=s[2])
         self._set_message("")
         return ok
+
+    def submit_auto_reset(self) -> tuple:
+        """Start the 5-step auto-return sequence (only allowed at the reward end)."""
+        with self._lock:
+            r, c = self._state["row"], self._state["col"]
+            phase = self._state["phase"]
+            sname = self._state["state_name"]
+        at_end = (phase == "won" or sname == "WON"
+                  or [r, c] == self.maze["end"])
+        if not at_end:
+            self._set_message(MSG_NOT_AT_END)
+            return False, "not_at_end"
+        if not self.send("AUTO_RESET"):
+            return False, "disconnected"
+        self._set_message("Returning to START...")
+        return True, ""
 
     # --------------------------------------------------- vision (Contract B)
     def _read_vision(self) -> Optional[dict]:

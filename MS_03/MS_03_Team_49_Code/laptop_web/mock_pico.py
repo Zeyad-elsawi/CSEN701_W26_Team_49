@@ -93,6 +93,8 @@ class MockPico:
                 self._gen += 1
                 self._reset_state()
                 self._emit("STATE KEYPAD_LOCKED")
+            elif cmd == "AUTO_RESET":
+                self._on_auto_reset()
             elif cmd == "KEY":
                 self._on_key(args)
             elif cmd == "MOVE":
@@ -114,6 +116,43 @@ class MockPico:
             self._set_state("READY")
         else:
             self._emit("ERR CODE_INVALID")
+
+    def _on_auto_reset(self) -> None:
+        at_end = (self.state == "WON") or (
+            self.state == "READY" and (self.vr, self.vc) == tuple(self.end)
+        )
+        if not at_end:
+            self._emit("ERR NOT_AT_END")
+            return
+        self._auto_steps = ["D", "D", "R", "U", "L"]
+        self._run_next_auto_step()
+
+    def _run_next_auto_step(self) -> None:
+        if not self._auto_steps:
+            self._reset_state()
+            self._emit(f"POS {self.vr} {self.vc} {self.vh}")
+            self._set_state("KEYPAD_LOCKED")
+            return
+        d = self._auto_steps.pop(0)
+        self._set_state("MOVING_STEP")
+
+        def finish_one() -> None:
+            dr, dc = _DELTA[self.vh]
+            if d == "U":
+                move = (dr, dc)
+            elif d == "D":
+                move = (-dr, -dc)
+            else:
+                move = (0, 0)
+                self.vh = (self.vh + (3 if d == "L" else 1)) % 4
+            nr, nc = self.vr + move[0], self.vc + move[1]
+            if 0 <= nr < self.rows and 0 <= nc < self.cols:
+                self.vr, self.vc = nr, nc
+                self.cr, self.cc = nr, nc
+            self._emit(f"POS {self.vr} {self.vc} {self.vh}")
+            self._run_next_auto_step()
+
+        self._later(0.35, finish_one)
 
     def _on_move(self, args: list) -> None:
         if self.state == "KEYPAD_LOCKED":

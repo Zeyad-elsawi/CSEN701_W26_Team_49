@@ -341,7 +341,12 @@ function render(s) {
 
   const canDrive = linkOk && !BLOCKED_STATES.has(s.state_name) && !s.moving;
   document.querySelectorAll(".dpad button").forEach((b) => { b.disabled = !canDrive; });
+  const atReward = (s.row === s.config.end[0] && s.col === s.config.end[1])
+                || s.phase === "won" || s.state_name === "WON";
+  $("reset-btn").disabled = !linkOk || !atReward || !!s.moving || s.state_name === "REWARD_SEQUENCE";
+  $("win-reset").disabled = !linkOk || !!s.moving;
   $("start-btn").disabled = !linkOk;
+  if (locked) carAngle = null;
 
   $("wheel").classList.toggle("moving", !!s.moving);
   if (!wheelTimer || !$("wheel").className.baseVal.match(/turn|throttle|reverse/)) idleWheelScreen();
@@ -382,8 +387,12 @@ function init() {
   $("start-btn").addEventListener("click", submitCode);
   document.querySelectorAll(".dpad button").forEach((b) =>
     b.addEventListener("click", () => drive(b.dataset.dir)));
-  $("reset-btn").addEventListener("click", () => { carAngle = null; post("/api/reset"); });
-  $("win-reset").addEventListener("click", () => { carAngle = null; post("/api/reset"); });
+  const triggerAutoReset = () => {
+    speak("Returning to start");
+    post("/api/auto_reset");
+  };
+  $("reset-btn").addEventListener("click", triggerAutoReset);
+  $("win-reset").addEventListener("click", triggerAutoReset);
 
   $("m-orb-on").addEventListener("click", () => post("/api/mock/orb", { on: true }));
   $("m-orb-off").addEventListener("click", () => post("/api/mock/orb", { on: false }));

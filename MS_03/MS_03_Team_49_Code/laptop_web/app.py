@@ -135,6 +135,15 @@ def create_app(bridge: BaseBridge) -> Flask:
         bridge.submit_reset()
         return jsonify({"ok": True})
 
+    @app.post("/api/auto_reset")
+    def api_auto_reset():
+        ok, reason = bridge.submit_auto_reset()
+        if not ok:
+            if reason == "not_at_end":
+                return _err("Auto-reset is only available at the maze end (Reward cell)", 400)
+            return _err("Pico not connected", 503)
+        return jsonify({"ok": True})
+
     # ---- mock-only helpers (404 on real hardware) ----
     def _mock_only():
         return getattr(bridge, "pico", None) if bridge.mode == "mock" else None

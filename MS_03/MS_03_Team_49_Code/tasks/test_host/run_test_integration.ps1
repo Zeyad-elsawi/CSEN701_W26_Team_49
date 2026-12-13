@@ -10,7 +10,7 @@ $out   = Join-Path $env:TEMP "test_integration.exe"
 
 if (Test-Path "C:\msys64\ucrt64\bin\gcc.exe") { $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH" }
 
-gcc -std=gnu11 -O0 -g -DRTOS_HOST_TEST -Wall -Wextra -Wshadow `
+gcc -std=gnu11 -O0 -g -DRTOS_HOST_TEST -DORB_ALWAYS_ON=0 -Wall -Wextra -Wshadow `
     -I "$PSScriptRoot\m5_shim" -I "$PSScriptRoot" -I "$tasks" -I "$code\app" -I "$code\drivers" -I "$code\comms" `
     -I "$k\include" -I "$k\portable\MSVC-MingW" `
     "$tasks\motor_task.c" "$tasks\sensor_task.c" "$tasks\supervisor_task.c" `

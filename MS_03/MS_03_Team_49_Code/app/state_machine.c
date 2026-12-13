@@ -14,7 +14,24 @@ static car_heading_t s_heading;
 static bool s_orb_active;
 static bool s_limit_hit;
 static bool s_camera_at_end;
-static bool s_reward_retreat;
+static bool s_auto_reset_active;
+static uint8_t s_auto_reset_idx;
+
+/* Automatic return-to-START sequence executed from Reward cell (0,0) facing N:
+ *   1. reverse  (0,0) -> (1,0)
+ *   2. reverse  (1,0) -> (2,0)
+ *   3. right    pivot 90 deg -> East
+ *   4. forward  (2,0) -> (2,1) START
+ *   5. left     pivot 90 deg -> North
+ */
+#define AUTO_RESET_STEP_COUNT 5u
+static const move_dir_t k_auto_reset_steps[AUTO_RESET_STEP_COUNT] = {
+    MOVE_DIR_DOWN,
+    MOVE_DIR_DOWN,
+    MOVE_DIR_RIGHT,
+    MOVE_DIR_UP,
+    MOVE_DIR_LEFT
+};
 
 /* A commanded move is committed only after the motor reports completion. */
 static uint8_t s_pending_row;
@@ -214,6 +231,77 @@ static move_check_t calculate_move(move_dir_t dir, motor_cmd_t *cmd,
     return MOVE_OK;
 }
 
+static void start_auto_reset_step(sm_actions_t *out)
+{
+    move_dir_t dir = k_auto_reset_steps[s_auto_reset_idx];
+    motor_cmd_t cmd;
+    uint8_t next_r = s_row;
+    uint8_t next_c = s_col;
+    car_heading_t next_h = s_heading;
+    int r_i = (int)s_row;
+    int c_i = (int)s_col;
+
+    switch (dir) {
+    case MOVE_DIR_UP:
+        cmd.type = MOTOR_CMD_FWD_STEP;
+        cmd.speed = DRIVE_SPEED_PWM;
+        cmd.duration_ms = STEP_FORWARD_MS;
+        switch (s_heading) {
+        case HEADING_NORTH: r_i--; break;
+        case HEADING_EAST:  c_i++; break;
+        case HEADING_SOUTH: r_i++; break;
+        case HEADING_WEST:  c_i--; break;
+        default: break;
+        }
+        break;
+    case MOVE_DIR_DOWN:
+        cmd.type = MOTOR_CMD_BACK_STEP;
+        cmd.speed = DRIVE_SPEED_PWM;
+        cmd.duration_ms = STEP_BACKWARD_MS;
+        switch (s_heading) {
+        case HEADING_NORTH: r_i++; break;
+        case HEADING_EAST:  c_i--; break;
+        case HEADING_SOUTH: r_i--; break;
+        case HEADING_WEST:  c_i++; break;
+        default: break;
+        }
+        break;
+    case MOVE_DIR_LEFT:
+        cmd.type = MOTOR_CMD_PIVOT_LEFT;
+        cmd.speed = PIVOT_SPEED_PWM;
+        cmd.duration_ms = PIVOT_90_DEG_MS;
+        next_h = (car_heading_t)(((unsigned)s_heading + 3u) % 4u);
+        break;
+    case MOVE_DIR_RIGHT:
+    default:
+        cmd.type = MOTOR_CMD_PIVOT_RIGHT;
+        cmd.speed = PIVOT_SPEED_PWM;
+        cmd.duration_ms = PIVOT_90_DEG_MS;
+        next_h = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
+        break;
+    }
+
+    if (r_i >= 0 && r_i < (int)MAZE_ROWS && c_i >= 0 && c_i < (int)MAZE_COLS) {
+        next_r = (uint8_t)r_i;
+        next_c = (uint8_t)c_i;
+    }
+
+    s_pending_row = next_r;
+    s_pending_col = next_c;
+    s_pending_heading = next_h;
+    s_state = SM_MOVING_STEP;
+    out->has_motor_cmd = true;
+    out->motor_cmd = cmd;
+    {
+        char r1[17];
+        (void)snprintf(r1, sizeof(r1), "Step %u/%u",
+                       (unsigned)(s_auto_reset_idx + 1u),
+                       (unsigned)AUTO_RESET_STEP_COUNT);
+        show_message(out, "Auto-Resetting", r1);
+    }
+    add_state(out);
+}
+
 static void reset_game(sm_actions_t *out)
 {
     s_state = SM_KEYPAD_LOCKED;
@@ -226,7 +314,8 @@ static void reset_game(sm_actions_t *out)
     s_orb_active = (ORB_ALWAYS_ON != 0u);
     s_limit_hit = false;
     s_camera_at_end = false;
-    s_reward_retreat = false;
+    s_auto_reset_active = false;
+    s_auto_reset_idx = 0u;
 
     set_motor(out, MOTOR_CMD_STOP, 0u);
     out->has_feedback_cmd = true;
@@ -262,7 +351,8 @@ void sm_init(void)
     s_orb_active = (ORB_ALWAYS_ON != 0u);
     s_limit_hit = false;
     s_camera_at_end = false;
-    s_reward_retreat = false;
+    s_auto_reset_active = false;
+    s_auto_reset_idx = 0u;
 }
 
 void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
@@ -284,6 +374,21 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
 
     if (ev->type == EV_CMD_RESET || ev->type == EV_RESET_PRESSED) {
         reset_game(out);
+        return;
+    }
+
+    if (ev->type == EV_CMD_AUTO_RESET) {
+        bool at_reward = (s_state == SM_WON) ||
+                         (s_state == SM_READY && tracked_at_end());
+        if (!at_reward || s_auto_reset_active) {
+            char line[SM_TX_LINE_MAX_LEN];
+            (void)protocol_fmt_err(line, sizeof(line), "NOT_AT_END");
+            add_tx(out, line);
+            return;
+        }
+        s_auto_reset_active = true;
+        s_auto_reset_idx = 0u;
+        start_auto_reset_step(out);
         return;
     }
 
@@ -388,7 +493,7 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             s_pending_row = row;
             s_pending_col = col;
             s_pending_heading = heading;
-            s_reward_retreat = false;
+            s_auto_reset_active = false;
             s_state = SM_MOVING_STEP;
             out->has_motor_cmd = true;
             out->motor_cmd = cmd;
@@ -442,16 +547,14 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             s_col = s_pending_col;
             s_heading = s_pending_heading;
             add_position(out);
-            if (s_reward_retreat) {
-                s_reward_retreat = false;
-                s_state = SM_WON;
-                set_motor(out, MOTOR_CMD_STOP, 0u);
-                {
-                    char line[SM_TX_LINE_MAX_LEN];
-                    (void)protocol_fmt_win(line, sizeof(line));
-                    add_tx(out, line);
+            if (s_auto_reset_active) {
+                s_auto_reset_idx++;
+                if (s_auto_reset_idx < AUTO_RESET_STEP_COUNT) {
+                    start_auto_reset_step(out);
+                } else {
+                    s_auto_reset_active = false;
+                    reset_game(out);
                 }
-                show_message(out, "You have won!", "Congratulations");
             } else {
                 s_state = SM_WAIT_VISION;
                 {
@@ -459,20 +562,19 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                     (void)protocol_fmt_step_done(line, sizeof(line));
                     add_tx(out, line);
                 }
+                add_state(out);
             }
-            add_state(out);
         } else if (ev->type == EV_STEP_ABORTED) {
-            if (s_reward_retreat) {
-                s_reward_retreat = false;
-                /* Do not report a win if the required retreat was aborted. */
-                s_state = SM_REWARD_SEQUENCE;
+            if (s_auto_reset_active) {
+                s_auto_reset_active = false;
+                s_state = SM_WON;
                 set_motor(out, MOTOR_CMD_STOP, 0u);
                 {
                     char line[SM_TX_LINE_MAX_LEN];
-                    (void)protocol_fmt_err(line, sizeof(line), "RETREAT_ABORTED");
+                    (void)protocol_fmt_err(line, sizeof(line), "RESET_ABORTED");
                     add_tx(out, line);
                 }
-                show_message(out, "Retreat aborted", "Press reset");
+                show_message(out, "Reset aborted", "Try again");
             } else {
                 s_state = SM_WAIT_VISION;
                 {
@@ -571,25 +673,14 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             out->has_feedback_cmd = true;
             out->feedback_cmd.set_servo = true;
             out->feedback_cmd.servo_angle_deg = 0u;
-            s_state = SM_MOVING_STEP;
-            s_reward_retreat = true;
-            s_pending_row = s_row;
-            s_pending_col = s_col;
-            s_pending_heading = s_heading;
-            switch (s_heading) {
-            case HEADING_NORTH: s_pending_row++; break;
-            case HEADING_EAST:  s_pending_col--; break;
-            case HEADING_SOUTH: s_pending_row--; break;
-            case HEADING_WEST:  s_pending_col++; break;
-            default: break;
+            set_motor(out, MOTOR_CMD_STOP, 0u);
+            s_state = SM_WON;
+            {
+                char line[SM_TX_LINE_MAX_LEN];
+                (void)protocol_fmt_win(line, sizeof(line));
+                add_tx(out, line);
             }
-            /* The reward retreat is best-effort at a boundary or wall. */
-            if (!cell_in_bounds(s_pending_row, s_pending_col) ||
-                is_wall_between(s_row, s_col, s_pending_row, s_pending_col)) {
-                s_pending_row = s_row;
-                s_pending_col = s_col;
-            }
-            set_motor(out, MOTOR_CMD_BACK_STEP, STEP_BACKWARD_MS);
+            show_message(out, "You have won!", "Press Auto-Reset");
             add_state(out);
         }
         break;

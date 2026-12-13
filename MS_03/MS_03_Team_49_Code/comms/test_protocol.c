@@ -38,6 +38,7 @@ static void test_parse_valid(void)
           ev.data.cell.has_heading && ev.data.cell.heading == HEADING_WEST);
     CHECK(protocol_parse_line("LOST", &ev) && ev.type == EV_VISION_LOST);
     CHECK(protocol_parse_line("RESET\n", &ev) && ev.type == EV_CMD_RESET);
+    CHECK(protocol_parse_line("AUTO_RESET\n", &ev) && ev.type == EV_CMD_AUTO_RESET);
     CHECK(protocol_parse_line("PING", &ev) && ev.type == EV_CMD_PING);
 }
 

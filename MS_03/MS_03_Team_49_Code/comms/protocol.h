@@ -21,6 +21,7 @@
  *   CELL <row> <col> [h]  -> EV_VISION_CELL  (e.g., "CELL 0 1\n" or "CELL 0 1 3\n", h=0..3)
  *   LOST                  -> EV_VISION_LOST  ("LOST\n")
  *   RESET                 -> EV_CMD_RESET    ("RESET\n")
+ *   AUTO_RESET            -> EV_CMD_AUTO_RESET ("AUTO_RESET\n")
  *   PING                  -> EV_CMD_PING     ("PING\n")
  *
  * Pico -> Laptop lines:
