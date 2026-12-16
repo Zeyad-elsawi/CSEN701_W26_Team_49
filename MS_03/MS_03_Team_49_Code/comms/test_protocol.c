@@ -39,6 +39,10 @@ static void test_parse_valid(void)
     CHECK(protocol_parse_line("LOST", &ev) && ev.type == EV_VISION_LOST);
     CHECK(protocol_parse_line("RESET\n", &ev) && ev.type == EV_CMD_RESET);
     CHECK(protocol_parse_line("AUTO_RESET\n", &ev) && ev.type == EV_CMD_AUTO_RESET);
+    CHECK(protocol_parse_line("ASTEP D 900\n", &ev) && ev.type == EV_CMD_AUTO_STEP &&
+          ev.data.auto_step.dir == MOVE_DIR_DOWN && ev.data.auto_step.duration_ms == 900u);
+    CHECK(protocol_parse_line("ASTEP R 250", &ev) && ev.type == EV_CMD_AUTO_STEP &&
+          ev.data.auto_step.dir == MOVE_DIR_RIGHT && ev.data.auto_step.duration_ms == 250u);
     CHECK(protocol_parse_line("PING", &ev) && ev.type == EV_CMD_PING);
 }
 
@@ -48,7 +52,8 @@ static void test_parse_invalid(void)
         "", "\n", " ", "KEY", "KEY 12", "KEY 12345", "KEY 49a5", "KEY  4915", "KEY 4915 x",
         "key 4915", "KEY -123", "MOVE", "MOVE X", "MOVE UU", "MOVE u", "MOVE U D",
         "CELL", "CELL 1", "CELL 1 2 3", "CELL 2 1 4", "CELL 2 1 0 0", "CELL 9 9", "CELL 3 0", "CELL 0 2", "CELL -1 0",
-        "CELL a b", "CELL 1000 0", "LOST now", "RESET 1", "PING x", "HELLO", "lost",
+        "CELL a b", "CELL 1000 0", "ASTEP", "ASTEP D", "ASTEP X 900", "ASTEP D 50", "ASTEP D 5000",
+        "LOST now", "RESET 1", "PING x", "HELLO", "lost",
         " KEY 4915", "KEY 4915 ", "KEY\t4915"
     };
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {

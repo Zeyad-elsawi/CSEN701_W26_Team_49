@@ -19,10 +19,10 @@
 
 /* --- Testing Override: Orb Always Active ---
  * Set to 1u to force the capacitive touch orb always ON (for testing).
- * Set back to 0u to require holding the physical orb sensor.
+ * Set to 0u to require holding the physical orb sensor (normal game mode).
  */
 #ifndef ORB_ALWAYS_ON
-#define ORB_ALWAYS_ON           1u
+#define ORB_ALWAYS_ON           0u
 #endif
 
 /*
@@ -58,13 +58,18 @@
 #define BUZZER_WARNING_MS       3000u
 #define DESYNC_PAUSE_MS         1000u
 #define SERVO_REWARD_MS         2000u
+#define AUTO_RESET_PAUSE_MS     650u   /* full motor stop wait between each auto-reset step */
 
-/* --- Motion Calibration (tuned for 2WD chassis on 330 mm foam-board cells) --- */
+/* --- Motion Calibration (tuned for 2WD chassis + ~250 g Defender shell on foam board) --- */
 #define STEP_FORWARD_MS         900u
 #define STEP_BACKWARD_MS        900u
-#define PIVOT_90_DEG_MS         470u
-#define DRIVE_SPEED_PWM         230u
-#define PIVOT_SPEED_PWM         215u
+#define PIVOT_LEFT_90_DEG_MS    1600u  /* 2x right turn: compensates weaker right motor pulling fwd */
+#define PIVOT_RIGHT_90_DEG_MS   850u   /* strong left motor pulls right turn 90 deg in 1 step */
+#define PIVOT_90_DEG_MS         PIVOT_RIGHT_90_DEG_MS
+#define DRIVE_SPEED_PWM         255u
+#define DRIVE_LEFT_PWM          180u   /* stronger trim on fast left wheel to eliminate slight right drift */
+#define DRIVE_RIGHT_PWM         255u   /* full 100% power on slower right wheel */
+#define PIVOT_SPEED_PWM         255u   /* true 100% torque to overcome added shell + caster drag */
 
 /* --- Wi-Fi TCP Bridge (Pico 2 W <-> Laptop Flask/AI over Wi-Fi) ---
  * Exact iOS UTF-8 SSID bytes verified on hotspot (or override via -DWIFI_SSID=...).

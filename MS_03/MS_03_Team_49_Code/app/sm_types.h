@@ -78,7 +78,8 @@ typedef enum {
     EV_CMD_KEY,          /* uses data.code */
     EV_CMD_MOVE,         /* uses data.dir */
     EV_CMD_RESET,        /* Immediate reset (sync / emergency) */
-    EV_CMD_AUTO_RESET,   /* Automatic 5-step return to START (only at reward end) */
+    EV_CMD_AUTO_RESET,   /* Automatic return to START (only at reward end) */
+    EV_CMD_AUTO_STEP,    /* Laptop closed-loop return step (dir + duration_ms, valid in SM_WON) */
     EV_CMD_PING,         /* Heartbeat check */
     EV_VISION_CELL,      /* uses data.cell (row, col) */
     EV_VISION_LOST,      /* ArUco marker not visible */
@@ -99,11 +100,17 @@ typedef struct {
 } maze_cell_t;
 
 typedef struct {
+    move_dir_t dir;
+    uint16_t   duration_ms;
+} auto_step_t;
+
+typedef struct {
     sys_event_type_t type;
     union {
         char        code[SM_CODE_MAX_LEN]; /* EV_CMD_KEY */
         move_dir_t  dir;                   /* EV_CMD_MOVE */
         maze_cell_t cell;                  /* EV_VISION_CELL */
+        auto_step_t auto_step;             /* EV_CMD_AUTO_STEP */
     } data;
 } sys_event_t;
 
@@ -113,7 +120,8 @@ typedef enum {
     MOTOR_CMD_FWD_STEP,
     MOTOR_CMD_BACK_STEP,
     MOTOR_CMD_PIVOT_LEFT,
-    MOTOR_CMD_PIVOT_RIGHT
+    MOTOR_CMD_PIVOT_RIGHT,
+    MOTOR_CMD_PAUSE
 } motor_cmd_type_t;
 
 typedef struct {

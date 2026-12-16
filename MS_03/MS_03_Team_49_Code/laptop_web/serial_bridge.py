@@ -34,7 +34,7 @@ MSG_AUTH_FAILED = "AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE."
 MSG_WIN = "You have successfully completed the maze!"
 MSG_WALL_BLOCKED = "WALL BLOCKED: Path obstructed — turn around!"
 MSG_OUT_OF_BOUNDS = "EDGE BLOCKED: Maze boundary — turn around!"
-MSG_NOT_AT_END = "AUTO RESET is only available at the Reward end!"
+MSG_NOT_AT_END = "AUTO RESET is only available after pressing the limit switch!"
 
 PING_PERIOD_S = 2.0
 PONG_TIMEOUT_S = 6.0
@@ -77,6 +77,10 @@ def load_maze_config() -> dict:
         start_h = _parse_int("MAZE_START_HEADING", 0)
         end_r = _parse_int("MAZE_END_ROW", 0)
         end_c = _parse_int("MAZE_END_COL", cols - 1)
+        trim_l = _parse_int("DRIVE_LEFT_PWM", 180)
+        trim_r = _parse_int("DRIVE_RIGHT_PWM", 255)
+        pivot_l_ms = _parse_int("PIVOT_LEFT_90_DEG_MS", 1600)
+        pivot_r_ms = _parse_int("PIVOT_RIGHT_90_DEG_MS", 850)
 
         m_walls = re.search(r"#define\s+MAZE_WALLS_INIT\s+\{(.+)\}", text)
         if m_walls:
@@ -86,13 +90,18 @@ def load_maze_config() -> dict:
             ):
                 walls.append([[int(a), int(b)], [int(c), int(d)]])
     except OSError:
-        pass
+        trim_l, trim_r = 180, 255
+        pivot_l_ms, pivot_r_ms = 1600, 850
     return {
         "rows": rows,
         "cols": cols,
         "start": [start_r, start_c, start_h],
         "end": [end_r, end_c],
         "walls": walls,
+        "trim_left": trim_l,
+        "trim_right": trim_r,
+        "pivot_left_ms": pivot_l_ms,
+        "pivot_right_ms": pivot_r_ms,
     }
 
 
@@ -131,6 +140,10 @@ class BaseBridge:
         self._last_lost_ts = 0.0
         self._last_pose_sync_ts = 0.0
         self._last_visible = True
+        self._auto_returning = False
+        self._auto_cancel = threading.Event()
+        self._auto_step_done = threading.Event()
+        self._auto_bad_cmd = threading.Event()
         self._state = self._initial_state()
 
     # ------------------------------------------------------------- state
@@ -145,11 +158,17 @@ class BaseBridge:
             "message": "", "message_seq": 0,
             "moving": False,
             "link": "disconnected",
+            "trim_left": self.maze.get("trim_left", 180),
+            "trim_right": self.maze.get("trim_right", 255),
+            "pivot_left_ms": self.maze.get("pivot_left_ms", 1600),
+            "pivot_right_ms": self.maze.get("pivot_right_ms", 850),
         }
 
     def snapshot(self) -> dict:
         with self._lock:
             snap = copy.deepcopy(self._state)
+            if self._auto_returning:
+                snap["moving"] = True
         snap["mode"] = self.mode
         snap["vision_source"] = self.vision_source
         snap["config"] = self.maze
@@ -225,7 +244,11 @@ class BaseBridge:
         elif cmd == "ERR" and t[1:] == ["NOT_AT_END"]:
             self._set_message(MSG_NOT_AT_END)
         elif cmd == "ERR":
-            self._set_message("Pico error: " + " ".join(t[1:])[:40])
+            if self._auto_returning and t[1:] == ["BAD_CMD"]:
+                self._auto_bad_cmd.set()
+                self._auto_step_done.set()
+            else:
+                self._set_message("Pico error: " + " ".join(t[1:])[:40])
         elif cmd == "AUTH" and len(t) == 2 and t[1] in ("0", "1"):
             self._update(orb=(t[1] == "1"))
         elif cmd == "POS" and len(t) == 4:
@@ -233,7 +256,10 @@ class BaseBridge:
             if 0 <= r < rows and 0 <= c < cols and 0 <= h <= 3:
                 self._update(row=r, col=c, heading=h)
         elif cmd == "STEP_DONE":
-            threading.Thread(target=self._vision_handshake, daemon=True).start()
+            if self._auto_returning:
+                self._auto_step_done.set()
+            else:
+                threading.Thread(target=self._vision_handshake, daemon=True).start()
         elif cmd == "STATUS" and len(t) == 2 and t[1] in (
                 "SYNCED", "DESYNC", "NOT_VISIBLE"):
             self._update(vision=t[1])
@@ -252,10 +278,15 @@ class BaseBridge:
             prev = self._state["state_name"]
         kw = {"state_name": name, "moving": name in _BLOCKING_STATES}
         if name == "KEYPAD_LOCKED":
+            self._auto_returning = False
             kw.update(phase="locked", vision=None)
             self._lost_sent = False
         elif name == "WON":
-            kw["phase"] = "won"
+            if not self._auto_returning:
+                kw["phase"] = "won"
+            else:
+                kw["phase"] = "play"
+                kw["moving"] = True
         else:
             with self._lock:
                 if self._state["phase"] == "locked":
@@ -288,6 +319,7 @@ class BaseBridge:
         return bool(cmd) and self.send(f"MOVE {cmd}")
 
     def submit_reset(self) -> bool:
+        self._auto_returning = False
         ok = self.send("RESET")
         self._lost_sent = False
         s = self.maze["start"]
@@ -297,20 +329,38 @@ class BaseBridge:
         return ok
 
     def submit_auto_reset(self) -> tuple:
-        """Start the 5-step auto-return sequence (only allowed at the reward end)."""
+        """Trigger deterministic 5-step firmware auto-reset (R, R, Right, F, Left with pauses)."""
         with self._lock:
-            r, c = self._state["row"], self._state["col"]
             phase = self._state["phase"]
             sname = self._state["state_name"]
-        at_end = (phase == "won" or sname == "WON"
-                  or [r, c] == self.maze["end"])
-        if not at_end:
+        at_won = (phase == "won" or sname == "WON")
+        if not at_won:
             self._set_message(MSG_NOT_AT_END)
             return False, "not_at_end"
         if not self.send("AUTO_RESET"):
             return False, "disconnected"
-        self._set_message("Returning to START...")
+        self._auto_returning = True
+        self._update(phase="play", moving=True)
+        self._set_message("Auto-returning to START (5 steps with waits)...")
         return True, ""
+
+    def submit_trim(self, left_pwm: int, right_pwm: int,
+                    pivot_left_ms: Optional[int] = None,
+                    pivot_right_ms: Optional[int] = None) -> bool:
+        """Update live Left/Right PWM (0..255) and Left/Right 90-deg turn durations (ms)."""
+        l_val = max(0, min(255, int(left_pwm)))
+        r_val = max(0, min(255, int(right_pwm)))
+        with self._lock:
+            pl_val = self._state.get("pivot_left_ms", 1600)
+            pr_val = self._state.get("pivot_right_ms", 850)
+        if pivot_left_ms is not None:
+            pl_val = max(150, min(3000, int(pivot_left_ms)))
+        if pivot_right_ms is not None:
+            pr_val = max(150, min(3000, int(pivot_right_ms)))
+        ok = self.send(f"TRIM {l_val} {r_val} {pl_val} {pr_val}")
+        self._update(trim_left=l_val, trim_right=r_val,
+                     pivot_left_ms=pl_val, pivot_right_ms=pr_val)
+        return ok
 
     # --------------------------------------------------- vision (Contract B)
     def _read_vision(self) -> Optional[dict]:

@@ -1,6 +1,17 @@
 #include "motor_driver.h"
+#include "config.h"
 #include "hardware/pwm.h"
 #include "hardware/clocks.h"
+
+#ifndef DRIVE_LEFT_PWM
+#define DRIVE_LEFT_PWM   MOTOR_SPEED_MAX
+#endif
+#ifndef DRIVE_RIGHT_PWM
+#define DRIVE_RIGHT_PWM  MOTOR_SPEED_MAX
+#endif
+#ifndef DRIVE_SPEED_PWM
+#define DRIVE_SPEED_PWM  MOTOR_SPEED_MAX
+#endif
 
 #ifdef USE_FREERTOS
 #include <FreeRTOS.h>
@@ -21,6 +32,37 @@
 /* Internal driver state to detect direction reversals (Tutorial 4 Slide 29) */
 static bool left_dir_forward  = true;
 static bool right_dir_forward = true;
+static volatile uint16_t s_left_trim_pwm  = DRIVE_LEFT_PWM;
+static volatile uint16_t s_right_trim_pwm = DRIVE_RIGHT_PWM;
+
+void motor_set_trim(uint16_t left_pwm, uint16_t right_pwm)
+{
+    s_left_trim_pwm  = (left_pwm  > MOTOR_SPEED_MAX) ? MOTOR_SPEED_MAX : left_pwm;
+    s_right_trim_pwm = (right_pwm > MOTOR_SPEED_MAX) ? MOTOR_SPEED_MAX : right_pwm;
+}
+
+void motor_get_trim(uint16_t *left_pwm, uint16_t *right_pwm)
+{
+    if (left_pwm != NULL) {
+        *left_pwm = s_left_trim_pwm;
+    }
+    if (right_pwm != NULL) {
+        *right_pwm = s_right_trim_pwm;
+    }
+}
+
+static uint16_t scale_trim_speed(uint16_t speed, uint16_t trim_pwm)
+{
+    if (speed == 0u || trim_pwm == 0u) {
+        return 0u;
+    }
+    uint32_t base = (DRIVE_SPEED_PWM > 0u) ? DRIVE_SPEED_PWM : MOTOR_SPEED_MAX;
+    uint32_t scaled = ((uint32_t)speed * (uint32_t)trim_pwm + (base / 2u)) / base;
+    if (scaled > MOTOR_SPEED_MAX) {
+        scaled = MOTOR_SPEED_MAX;
+    }
+    return (uint16_t)scaled;
+}
 
 static void motor_delay_ms(uint32_t ms)
 {
@@ -108,10 +150,11 @@ void motor_left_control(uint16_t speed, bool forward)
         left_dir_forward = forward;
     }
 
-    /* Polarity inverted to match physical chassis motor wiring (FWD/BACK & LEFT/RIGHT). */
+    /* Polarity inverted to match physical chassis motor wiring (FWD/BACK & LEFT/RIGHT).
+     * Drive ENA at 100% DC so speed is controlled linearly by DIR_PIN PWM (no duty squaring). */
     pwm_set_gpio_level(MOTOR_LEFT_DIR_PIN1, forward ? 0 : level);
     pwm_set_gpio_level(MOTOR_LEFT_DIR_PIN2, forward ? level : 0);
-    pwm_set_gpio_level(MOTOR_LEFT_PWM_PIN,  level);
+    pwm_set_gpio_level(MOTOR_LEFT_PWM_PIN,  (uint16_t)(MOTOR_SPEED_MAX + 1u));
 }
 
 void motor_right_control(uint16_t speed, bool forward)
@@ -134,16 +177,17 @@ void motor_right_control(uint16_t speed, bool forward)
         right_dir_forward = forward;
     }
 
-    /* Polarity inverted to match physical chassis motor wiring (FWD/BACK & LEFT/RIGHT). */
+    /* Polarity inverted to match physical chassis motor wiring (FWD/BACK & LEFT/RIGHT).
+     * Drive ENB at 100% DC so speed is controlled linearly by DIR_PIN PWM (no duty squaring). */
     pwm_set_gpio_level(MOTOR_RIGHT_DIR_PIN1, forward ? 0 : level);
     pwm_set_gpio_level(MOTOR_RIGHT_DIR_PIN2, forward ? level : 0);
-    pwm_set_gpio_level(MOTOR_RIGHT_PWM_PIN,  level);
+    pwm_set_gpio_level(MOTOR_RIGHT_PWM_PIN,  (uint16_t)(MOTOR_SPEED_MAX + 1u));
 }
 
 void motor_control(uint16_t speed, bool forward)
 {
-    motor_left_control(speed, forward);
-    motor_right_control(speed, forward);
+    motor_left_control(scale_trim_speed(speed, s_left_trim_pwm), forward);
+    motor_right_control(scale_trim_speed(speed, s_right_trim_pwm), forward);
 }
 
 void car_drive(int16_t left_speed, int16_t right_speed)
@@ -163,14 +207,14 @@ void car_drive(int16_t left_speed, int16_t right_speed)
 
 void car_move_forward(uint16_t speed)
 {
-    motor_left_control(speed, true);
-    motor_right_control(speed, true);
+    motor_left_control(scale_trim_speed(speed, s_left_trim_pwm), true);
+    motor_right_control(scale_trim_speed(speed, s_right_trim_pwm), true);
 }
 
 void car_move_backward(uint16_t speed)
 {
-    motor_left_control(speed, false);
-    motor_right_control(speed, false);
+    motor_left_control(scale_trim_speed(speed, s_left_trim_pwm), false);
+    motor_right_control(scale_trim_speed(speed, s_right_trim_pwm), false);
 }
 
 void car_turn_left(uint16_t speed)

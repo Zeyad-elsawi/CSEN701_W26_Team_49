@@ -46,6 +46,8 @@ class MockPico:
 
     # ------------------------------------------------------------ helpers
     def _reset_state(self) -> None:
+        self.last_pre_reset_cam = (getattr(self, "cr", self.start[0]),
+                                   getattr(self, "cc", self.start[1]))
         self.state = "KEYPAD_LOCKED"
         self.vr, self.vc, self.vh = self.start      # virtual (firmware) pose
         self.cr, self.cc = self.start[0], self.start[1]  # true (camera) cell
@@ -95,6 +97,8 @@ class MockPico:
                 self._emit("STATE KEYPAD_LOCKED")
             elif cmd == "AUTO_RESET":
                 self._on_auto_reset()
+            elif cmd == "ASTEP":
+                self._on_astep(args)
             elif cmd == "KEY":
                 self._on_key(args)
             elif cmd == "MOVE":
@@ -103,6 +107,8 @@ class MockPico:
                 self._on_cell(args)
             elif cmd == "LOST":
                 self._on_lost()
+            elif cmd == "TRIM":
+                pass
             else:
                 self._emit("ERR BAD_CMD")
 
@@ -117,11 +123,54 @@ class MockPico:
         else:
             self._emit("ERR CODE_INVALID")
 
+    def _on_astep(self, args: list) -> None:
+        if self.state != "WON":
+            self._emit("ERR NOT_AT_END")
+            return
+        if len(args) != 2 or args[0] not in "UDLR":
+            self._emit("ERR BAD_CMD")
+            return
+        try:
+            dur = int(args[1])
+        except ValueError:
+            self._emit("ERR BAD_CMD")
+            return
+        if not (80 <= dur <= 3000):
+            self._emit("ERR BAD_CMD")
+            return
+        d = args[0]
+        full = dur >= 500
+        self._set_state("MOVING_STEP")
+
+        def finish_astep() -> None:
+            dr, dc = _DELTA[self.vh]
+            move = (0, 0)
+            if d == "U":
+                if full:
+                    move = (dr, dc)
+            elif d == "D":
+                if full:
+                    move = (-dr, -dc)
+            else:
+                if full:
+                    self.vh = (self.vh + (3 if d == "L" else 1)) % 4
+            if full:
+                self.vr, self.vc = self._clamp(self.vr + move[0], self.vc + move[1],
+                                               (self.vr, self.vc))
+            if self.slip_next:
+                self.slip_next = False  # simulate wheel slip: camera sees no cell change
+            elif d in ("U", "D"):
+                step_delta = (dr, dc) if d == "U" else (-dr, -dc)
+                self.cr, self.cc = self._clamp(self.cr + step_delta[0],
+                                               self.cc + step_delta[1],
+                                               (self.cr, self.cc))
+            self._emit(f"POS {self.vr} {self.vc} {self.vh}", "STEP_DONE")
+            self._set_state("WON")
+
+        self._later(0.10, finish_astep)
+
     def _on_auto_reset(self) -> None:
-        at_end = (self.state == "WON") or (
-            self.state == "READY" and (self.vr, self.vc) == tuple(self.end)
-        )
-        if not at_end:
+        if self.state != "WON":
             self._emit("ERR NOT_AT_END")
             return
         self._auto_steps = ["D", "D", "R", "U", "L"]
@@ -150,9 +199,12 @@ class MockPico:
                 self.vr, self.vc = nr, nc
                 self.cr, self.cc = nr, nc
             self._emit(f"POS {self.vr} {self.vc} {self.vh}")
-            self._run_next_auto_step()
+            if self._auto_steps:
+                self._later(0.18, self._run_next_auto_step)  # wait pause between auto-reset steps
+            else:
+                self._run_next_auto_step()
 
-        self._later(0.35, finish_one)
+        self._later(0.25, finish_one)
 
     def _on_move(self, args: list) -> None:
         if self.state == "KEYPAD_LOCKED":
@@ -169,9 +221,12 @@ class MockPico:
             s = 1 if d == "U" else -1
             nr, nc = self.vr + s * dr, self.vc + s * dc
             if not (0 <= nr < self.rows and 0 <= nc < self.cols):
-                self._emit("ERR OUT_OF_BOUNDS")
-                return
-            if self._is_wall(self.vr, self.vc, nr, nc):
+                if d == "U" and (self.vr, self.vc) == tuple(self.end):
+                    nr, nc = self.vr, self.vc   # unlimited forward inside END cell
+                else:
+                    self._emit("ERR OUT_OF_BOUNDS")
+                    return
+            elif self._is_wall(self.vr, self.vc, nr, nc):
                 self._emit("ERR WALL_BLOCKED")
                 return
         self.abort = False
@@ -202,7 +257,7 @@ class MockPico:
         self._set_state("WAIT_VISION")
 
     def _on_cell(self, args: list) -> None:
-        if self.state not in ("WAIT_VISION", "MARKER_LOST", "READY"):
+        if self.state not in ("WAIT_VISION", "MARKER_LOST", "READY", "WON"):
             return
         try:
             r, c = int(args[0]), int(args[1])
@@ -216,7 +271,7 @@ class MockPico:
         heading_changed = (h is not None and h != self.vh)
         if heading_changed:
             self.vh = h
-        if self.state == "READY":
+        if self.state in ("READY", "WON"):
             if (r, c) != (self.vr, self.vc) or heading_changed:
                 self.vr, self.vc = r, c
                 self._emit(f"POS {self.vr} {self.vc} {self.vh}")
@@ -225,10 +280,7 @@ class MockPico:
             if heading_changed:
                 self._emit(f"POS {self.vr} {self.vc} {self.vh}")
             self._emit("STATUS SYNCED")
-            if (r, c) == tuple(self.end):
-                self._reward()
-            else:
-                self._set_state("READY")
+            self._set_state("READY")
         else:
             self.vr, self.vc = r, c         # snap virtual cell to camera cell
             self._emit(f"POS {r} {c} {self.vh}", "STATUS DESYNC")
@@ -243,11 +295,15 @@ class MockPico:
     def _reward(self) -> None:
         self._set_state("REWARD_SEQUENCE")
 
-        def finish() -> None:
-            self._emit("WIN")
+        def step_back() -> None:
+            dr, dc = _DELTA[self.vh]
+            nr, nc = self._clamp(self.vr - dr, self.vc - dc, (self.vr, self.vc))
+            self.vr, self.vc = nr, nc
+            self.cr, self.cc = nr, nc
+            self._emit(f"POS {self.vr} {self.vc} {self.vh}", "WIN")
             self._set_state("WON")
 
-        self._later(REWARD_SECONDS, finish)
+        self._later(REWARD_SECONDS, step_back)
 
     # --------------------------------------------- mock-only control hooks
     def set_orb(self, on: bool) -> None:
@@ -295,6 +351,7 @@ class MockTracker:
             "row": p.cr if vis else None,
             "col": p.cc if vis else None,
             "heading_deg": float(p.vh * 90) if vis else None,
+            "raw_heading_deg": float(p.vh * 90) if vis else None,
             "timestamp": time.monotonic(),
         }
 

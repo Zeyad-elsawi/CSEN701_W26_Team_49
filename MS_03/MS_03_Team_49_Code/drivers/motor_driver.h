@@ -71,6 +71,10 @@ void motor_control(uint16_t speed, bool forward);
 /* Signed differential drive (-255..+255 per wheel) for MS_03 straight-line trim */
 void car_drive(int16_t left_speed, int16_t right_speed);
 
+/* Runtime straight-line wheel PWM trim (0..255 per wheel; defaults to DRIVE_LEFT_PWM / DRIVE_RIGHT_PWM) */
+void motor_set_trim(uint16_t left_pwm, uint16_t right_pwm);
+void motor_get_trim(uint16_t *left_pwm, uint16_t *right_pwm);
+
 /* High-level 2WD Car Grid Movements */
 void car_move_forward(uint16_t speed);
 void car_move_backward(uint16_t speed);

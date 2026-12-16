@@ -224,7 +224,7 @@ static void test_task(void *arg)
     CHECK(!s_driving, "wall block: motors never started");
     send_move(MOVE_DIR_DOWN); /* bottom edge behind START */
     CHECK(expect_line("ERR OUT_OF_BOUNDS", NULL, 500u), "DOWN off the board -> ERR OUT_OF_BOUNDS");
-    full_step(MOVE_DIR_LEFT, PIVOT_90_DEG_MS, 2, 1, "LEFT -> face west");
+    full_step(MOVE_DIR_LEFT, PIVOT_LEFT_90_DEG_MS, 2, 1, "LEFT -> face west");
     full_step(MOVE_DIR_UP, STEP_FORWARD_MS, 2, 0, "UP -> (2,0)");
 
     printf("\n[2] Lift hand while the car is IDLE, put it back, move again\n");
@@ -233,7 +233,7 @@ static void test_task(void *arg)
     vTaskDelay(pdMS_TO_TICKS(100));
     press_orb(true);
     CHECK(expect_line("AUTH 1", NULL, 500u), "hand back -> AUTH 1");
-    full_step(MOVE_DIR_RIGHT, PIVOT_90_DEG_MS, 2, 0, "RIGHT after orb off/on");
+    full_step(MOVE_DIR_RIGHT, PIVOT_RIGHT_90_DEG_MS, 2, 0, "RIGHT after orb off/on");
 
     printf("\n[3] Web RESET in the middle of a step stops the car fast\n");
     send_move(MOVE_DIR_UP);
@@ -251,9 +251,9 @@ static void test_task(void *arg)
     press_orb(false);
     vTaskDelay(pdMS_TO_TICKS(100));
     unlock_and_hold_orb();
-    full_step(MOVE_DIR_LEFT,  PIVOT_90_DEG_MS, 2, 1, "LEFT  -> face west");
+    full_step(MOVE_DIR_LEFT,  PIVOT_LEFT_90_DEG_MS, 2, 1, "LEFT  -> face west");
     full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 2, 0, "UP    -> (2,0)");
-    full_step(MOVE_DIR_RIGHT, PIVOT_90_DEG_MS, 2, 0, "RIGHT -> face north");
+    full_step(MOVE_DIR_RIGHT, PIVOT_RIGHT_90_DEG_MS, 2, 0, "RIGHT -> face north");
     full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 1, 0, "UP    -> (1,0)");
 
     /* Last step (1,0) -> (0,0) [END at ID 4]: the car presses the limit switch as it arrives. */
@@ -268,17 +268,18 @@ static void test_task(void *arg)
     CHECK(s_servo == 90, "reward: servo at 90 deg");
 
     const int drives_before = s_drive_count;
-    const bool won = expect_line("WIN", NULL, SERVO_REWARD_MS + 1500u);
+    const bool won = expect_line("WIN", NULL, SERVO_REWARD_MS + STEP_BACKWARD_MS + 1500u);
     vTaskDelay(pdMS_TO_TICKS(50)); /* let lower-priority feedback_task apply servo 0 deg */
-    CHECK(s_drive_count == drives_before, "reward: car stays in reward cell (no auto step-back)");
-    CHECK(won && strncmp(s_last_line, "WIN", 3) == 0, "WIN reported after servo");
+    CHECK(s_drive_count == drives_before + 1, "reward: car executes 1 step back to reveal dropped plate");
+    CHECK(won && strncmp(s_last_line, "WIN", 3) == 0, "WIN reported after servo + 1 step back");
     CHECK(s_servo == 0, "servo returned to 0 deg");
 
-    printf("\n[5] Auto-Reset from Reward cell runs 5 steps (R,R,Right,F,Left) -> KEYPAD_LOCKED\n");
+    printf("\n[5] Auto-Reset runs 5 steps (R,R,Right,F,Left) with wait pauses -> KEYPAD_LOCKED\n");
     send_simple(EV_CMD_AUTO_RESET);
-    const uint32_t auto_budget_ms = 3u * STEP_BACKWARD_MS + 2u * PIVOT_90_DEG_MS + 2500u;
+    const uint32_t auto_budget_ms = 3u * STEP_BACKWARD_MS + PIVOT_RIGHT_90_DEG_MS +
+                                    PIVOT_LEFT_90_DEG_MS + 4u * AUTO_RESET_PAUSE_MS + 2500u;
     CHECK(expect_line("STATE KEYPAD_LOCKED", NULL, auto_budget_ms), "auto-reset completes -> KEYPAD_LOCKED");
-    CHECK(s_drive_count == drives_before + 5, "auto-reset ran all 5 return maneuvers");
+    CHECK(s_drive_count == drives_before + 6, "1 reward step-back + 5 auto-reset maneuvers = 6 total");
 
     printf("\n==== %d/%d checks passed ====\n", s_checks - s_failures, s_checks);
     fflush(stdout);

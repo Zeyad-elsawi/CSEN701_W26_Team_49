@@ -46,4 +46,6 @@ void sm_init(void);
 
 void sm_handle_event(const sys_event_t *ev, sm_actions_t *out);
 
+void sm_set_pivot_ms(uint32_t left_ms, uint32_t right_ms);
+
 #endif /* MS03_STATE_MACHINE_H */

@@ -98,15 +98,27 @@ def main() -> int:
     c.post("/api/mock/marker", json={"visible": True})
     check("marker recovered", wait_for(b, lambda s: s["state_name"] == "READY", 3.0))
 
-    # --- Auto-reset rejected when NOT at reward end
+    # --- Auto-reset rejected when NOT at reward end (and even inside END cell before limit switch!)
     check("auto_reset blocked away from end", c.post("/api/auto_reset").status_code == 400)
 
-    # --- Win + Auto-Reset return sequence (D, D, R, U, L -> KEYPAD_LOCKED at START)
+    # --- Drive into END cell (0,0): (2,0) -> (1,0) -> (0,0), then unlimited forward inside (0,0)
+    c.post("/api/move", json={"dir": "up"})           # (2,0) -> (1,0)
+    wait_for(b, lambda s: (s["row"], s["col"]) == (1, 0) and s["state_name"] == "READY", 4.0)
+    c.post("/api/move", json={"dir": "up"})           # (1,0) -> (0,0)
+    check("arrived at END cell (0,0) in READY", wait_for(b, lambda s: (s["row"], s["col"]) == tuple(end) and s["state_name"] == "READY", 4.0))
+    check("auto_reset still blocked before limit switch pressed", c.post("/api/auto_reset").status_code == 400)
+    c.post("/api/move", json={"dir": "up"})           # unlimited extra forward inside (0,0)
+    check("unlimited forward in END cell stays in (0,0)", wait_for(b, lambda s: s["moving"], 2.0) and wait_for(b, lambda s: (s["row"], s["col"]) == tuple(end) and s["state_name"] == "READY", 4.0))
+
+    # --- Live wheel & independent Left/Right 90-deg turn trim endpoint
+    check("trim endpoint updates L/R PWM + L/R pivot_ms", c.post("/api/trim", json={"left": 175, "right": 255, "pivot_left_ms": 1650, "pivot_right_ms": 850}).status_code == 200 and b.snapshot()["trim_left"] == 175 and b.snapshot()["pivot_left_ms"] == 1650)
+
+    # --- Limit switch Win -> 1 step back to (1,0) + 5-step Auto-Reset (R, R, Right, F, Left with waits -> START)
     c.post("/api/mock/win")
-    check("win message", wait_for(b, lambda s: s["phase"] == "won" and s["message"] == MSG_WIN, 5.0))
-    check("auto_reset accepted at reward end", c.post("/api/auto_reset").status_code == 200)
-    check("auto_reset -> locked after 5 steps", wait_for(b, lambda s: s["phase"] == "locked" and s["state_name"] == "KEYPAD_LOCKED", 5.0))
-    check("auto_reset -> START", [b.snapshot()[k] for k in ("row", "col", "heading")] == start)
+    check("win message after 1-step-back to (1,0)", wait_for(b, lambda s: s["phase"] == "won" and s["message"] == MSG_WIN and (s["row"], s["col"]) == (1, 0), 5.0))
+    check("auto_reset accepted after limit win", c.post("/api/auto_reset").status_code == 200)
+    check("auto_reset -> locked after 5 paused steps", wait_for(b, lambda s: s["phase"] == "locked" and s["state_name"] == "KEYPAD_LOCKED", 6.0))
+    check("auto_reset -> START (2,1)", b.pico.last_pre_reset_cam == (start[0], start[1]) and [b.snapshot()[k] for k in ("row", "col", "heading")] == start)
 
     # --- Immediate Reset (still available for sync)
     c.post("/api/reset")

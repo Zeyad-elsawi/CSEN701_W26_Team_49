@@ -32,6 +32,7 @@ static void execute_drive(const motor_cmd_t *cmd)
     case MOTOR_CMD_PIVOT_RIGHT:
         car_turn_right(cmd->speed);
         break;
+    case MOTOR_CMD_PAUSE:
     case MOTOR_CMD_STOP:
     default:
         car_stop();

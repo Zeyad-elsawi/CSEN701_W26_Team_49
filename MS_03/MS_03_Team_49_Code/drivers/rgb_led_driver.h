@@ -11,8 +11,8 @@
  * ============================================================================
  * WIRING TO PICO W / 2 W:
  *   - R (Red)   -> Pico GP7 (Physical Pin 10) [via 220-330 ohm resistor if bare LED]
- *   - G (Green) -> Pico GP8 (Physical Pin 11) [via 220-330 ohm resistor if bare LED]
- *   - B (Blue)  -> Pico GP9 (Physical Pin 12) [via 220-330 ohm resistor if bare LED]
+ *   - G (Green) -> Pico GP9 (Physical Pin 12) [swapped to match Team 49 R-GND-B-G LED]
+ *   - B (Blue)  -> Pico GP8 (Physical Pin 11) [swapped to match Team 49 R-GND-B-G LED]
  *   - GND / (-) -> Pico GND (for Common-Cathode RGB LED module)
  *
  * PROJECT COLOR MEANINGS:
@@ -27,11 +27,11 @@
 #endif
 
 #ifndef RGB_GREEN_PIN
-#define RGB_GREEN_PIN 8
+#define RGB_GREEN_PIN 9
 #endif
 
 #ifndef RGB_BLUE_PIN
-#define RGB_BLUE_PIN  9
+#define RGB_BLUE_PIN  8
 #endif
 
 #ifndef RGB_ACTIVE_HIGH

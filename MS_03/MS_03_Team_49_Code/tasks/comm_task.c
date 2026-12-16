@@ -18,6 +18,8 @@
 #include "sm_types.h"
 #include "protocol.h"
 #include "config.h"
+#include "motor_driver.h"
+#include "state_machine.h"
 
 #ifdef MS03_WIFI_TCP
 #include "pico/cyw43_arch.h"
@@ -49,6 +51,24 @@ static void rx_handle_text(const char *line, size_t len)
         return;
     }
 #endif
+
+    if (strncmp(line, "TRIM ", 5) == 0) {
+        unsigned l_pwm = 0u, r_pwm = 0u, piv_l = 0u, piv_r = 0u;
+        char extra = '\0';
+        int parsed = sscanf(line + 5, "%u %u %u %u%c", &l_pwm, &r_pwm, &piv_l, &piv_r, &extra);
+        if ((parsed == 2 || parsed == 3 || parsed == 4) &&
+            l_pwm <= MOTOR_SPEED_MAX && r_pwm <= MOTOR_SPEED_MAX) {
+            motor_set_trim((uint16_t)l_pwm, (uint16_t)r_pwm);
+            if (parsed == 3 && piv_l >= 150u && piv_l <= 3000u) {
+                sm_set_pivot_ms((uint32_t)piv_l, (uint32_t)piv_l);
+            } else if (parsed == 4 && piv_l >= 150u && piv_l <= 3000u &&
+                       piv_r >= 150u && piv_r <= 3000u) {
+                sm_set_pivot_ms((uint32_t)piv_l, (uint32_t)piv_r);
+            }
+            rtos_debug_printf("[TRIM] L=%u R=%u PIV_L=%u PIV_R=%u", l_pwm, r_pwm, piv_l, piv_r);
+            return;
+        }
+    }
 
     sys_event_t ev;
     if (protocol_parse_line(line, &ev) && ev.type != EV_NONE) {

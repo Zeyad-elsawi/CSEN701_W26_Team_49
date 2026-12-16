@@ -140,9 +140,27 @@ def create_app(bridge: BaseBridge) -> Flask:
         ok, reason = bridge.submit_auto_reset()
         if not ok:
             if reason == "not_at_end":
-                return _err("Auto-reset is only available at the maze end (Reward cell)", 400)
+                return _err("Auto-reset is only available after pressing the limit switch", 400)
             return _err("Pico not connected", 503)
         return jsonify({"ok": True})
+
+    @app.post("/api/trim")
+    def api_trim():
+        body = _json_body()
+        left = body.get("left")
+        right = body.get("right")
+        piv_l = body.get("pivot_left_ms")
+        piv_r = body.get("pivot_right_ms")
+        if not (isinstance(left, int) and isinstance(right, int)
+                and 0 <= left <= 255 and 0 <= right <= 255):
+            return _err("left and right must be integers in 0..255", 400)
+        for name, val in (("pivot_left_ms", piv_l), ("pivot_right_ms", piv_r)):
+            if val is not None and not (isinstance(val, int) and 150 <= val <= 3000):
+                return _err(f"{name} must be an integer in 150..3000", 400)
+        if not bridge.submit_trim(left, right, pivot_left_ms=piv_l, pivot_right_ms=piv_r):
+            return _err("Pico not connected", 503)
+        return jsonify({"ok": True, "left": left, "right": right,
+                        "pivot_left_ms": piv_l, "pivot_right_ms": piv_r})
 
     # ---- mock-only helpers (404 on real hardware) ----
     def _mock_only():

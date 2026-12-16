@@ -58,7 +58,7 @@ static void hal_init_all(void)
     rgb_led_init();
     buzzer_init(BUZZER_PIN);
     motor_init();
-    electromagnet_init(ELECTROMAGNET_RELAY_PIN);
+    electromagnet_init_state(ELECTROMAGNET_RELAY_PIN, true); /* hold reward plate right from boot */
     servo_init(SERVO_PIN);
 }
 

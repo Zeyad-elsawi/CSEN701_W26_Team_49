@@ -15,7 +15,12 @@ static bool s_orb_active;
 static bool s_limit_hit;
 static bool s_camera_at_end;
 static bool s_auto_reset_active;
+static bool s_auto_reset_pausing;
 static uint8_t s_auto_reset_idx;
+static bool s_won_auto_step;
+static bool s_reward_stepping_back;
+static volatile uint32_t s_pivot_left_ms  = PIVOT_LEFT_90_DEG_MS;
+static volatile uint32_t s_pivot_right_ms = PIVOT_RIGHT_90_DEG_MS;
 
 /* Automatic return-to-START sequence executed from Reward cell (0,0) facing N:
  *   1. reverse  (0,0) -> (1,0)
@@ -143,6 +148,7 @@ static bool tracked_at_end(void)
 static void begin_reward(sm_actions_t *out)
 {
     s_state = SM_REWARD_SEQUENCE;
+    s_reward_stepping_back = false;
     set_motor(out, MOTOR_CMD_STOP, 0u);
     feedback_rgb(out, RGB_COLOR_BLUE);
     out->feedback_cmd.set_electromagnet = true;
@@ -204,13 +210,13 @@ static move_check_t calculate_move(move_dir_t dir, motor_cmd_t *cmd,
     case MOVE_DIR_LEFT:
         cmd->type = MOTOR_CMD_PIVOT_LEFT;
         cmd->speed = PIVOT_SPEED_PWM;
-        cmd->duration_ms = PIVOT_90_DEG_MS;
+        cmd->duration_ms = s_pivot_left_ms;
         *heading = (car_heading_t)(((unsigned)s_heading + 3u) % 4u);
         break;
     case MOVE_DIR_RIGHT:
         cmd->type = MOTOR_CMD_PIVOT_RIGHT;
         cmd->speed = PIVOT_SPEED_PWM;
-        cmd->duration_ms = PIVOT_90_DEG_MS;
+        cmd->duration_ms = s_pivot_right_ms;
         *heading = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
         break;
     default:
@@ -219,6 +225,13 @@ static move_check_t calculate_move(move_dir_t dir, motor_cmd_t *cmd,
 
     if (next_row < 0 || next_col < 0 ||
         next_row >= (int)MAZE_ROWS || next_col >= (int)MAZE_COLS) {
+        /* Allow unlimited forward movement inside the END cell (0,0) ONLY
+         * so the car can inch up to and press the physical limit switch. */
+        if (dir == MOVE_DIR_UP && tracked_at_end()) {
+            *row = s_row;
+            *col = s_col;
+            return MOVE_OK;
+        }
         return MOVE_OUT_OF_BOUNDS;
     }
 
@@ -269,14 +282,14 @@ static void start_auto_reset_step(sm_actions_t *out)
     case MOVE_DIR_LEFT:
         cmd.type = MOTOR_CMD_PIVOT_LEFT;
         cmd.speed = PIVOT_SPEED_PWM;
-        cmd.duration_ms = PIVOT_90_DEG_MS;
+        cmd.duration_ms = s_pivot_left_ms;
         next_h = (car_heading_t)(((unsigned)s_heading + 3u) % 4u);
         break;
     case MOVE_DIR_RIGHT:
     default:
         cmd.type = MOTOR_CMD_PIVOT_RIGHT;
         cmd.speed = PIVOT_SPEED_PWM;
-        cmd.duration_ms = PIVOT_90_DEG_MS;
+        cmd.duration_ms = s_pivot_right_ms;
         next_h = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
         break;
     }
@@ -315,7 +328,10 @@ static void reset_game(sm_actions_t *out)
     s_limit_hit = false;
     s_camera_at_end = false;
     s_auto_reset_active = false;
+    s_auto_reset_pausing = false;
     s_auto_reset_idx = 0u;
+    s_won_auto_step = false;
+    s_reward_stepping_back = false;
 
     set_motor(out, MOTOR_CMD_STOP, 0u);
     out->has_feedback_cmd = true;
@@ -352,7 +368,20 @@ void sm_init(void)
     s_limit_hit = false;
     s_camera_at_end = false;
     s_auto_reset_active = false;
+    s_auto_reset_pausing = false;
     s_auto_reset_idx = 0u;
+    s_won_auto_step = false;
+    s_reward_stepping_back = false;
+}
+
+void sm_set_pivot_ms(uint32_t left_ms, uint32_t right_ms)
+{
+    if (left_ms >= 150u && left_ms <= 3000u) {
+        s_pivot_left_ms = left_ms;
+    }
+    if (right_ms >= 150u && right_ms <= 3000u) {
+        s_pivot_right_ms = right_ms;
+    }
 }
 
 void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
@@ -378,8 +407,7 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
     }
 
     if (ev->type == EV_CMD_AUTO_RESET) {
-        bool at_reward = (s_state == SM_WON) ||
-                         (s_state == SM_READY && tracked_at_end());
+        bool at_reward = (s_state == SM_WON);
         if (!at_reward || s_auto_reset_active) {
             char line[SM_TX_LINE_MAX_LEN];
             (void)protocol_fmt_err(line, sizeof(line), "NOT_AT_END");
@@ -387,8 +415,91 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             return;
         }
         s_auto_reset_active = true;
-        s_auto_reset_idx = 0u;
+        s_auto_reset_pausing = false;
+        s_auto_reset_idx = 0u; /* always run full 5 steps: reverse, reverse, right, forward, left */
         start_auto_reset_step(out);
+        return;
+    }
+
+    if (ev->type == EV_CMD_AUTO_STEP) {
+        if (s_state != SM_WON || s_auto_reset_active || s_won_auto_step) {
+            char line[SM_TX_LINE_MAX_LEN];
+            (void)protocol_fmt_err(line, sizeof(line), "NOT_AT_END");
+            add_tx(out, line);
+            return;
+        }
+        motor_cmd_t cmd;
+        uint8_t next_r = s_row;
+        uint8_t next_c = s_col;
+        car_heading_t next_h = s_heading;
+        int r_i = (int)s_row;
+        int c_i = (int)s_col;
+        uint16_t dur = ev->data.auto_step.duration_ms;
+        bool full_step = (dur >= 500u);
+
+        switch (ev->data.auto_step.dir) {
+        case MOVE_DIR_UP:
+            cmd.type = MOTOR_CMD_FWD_STEP;
+            cmd.speed = DRIVE_SPEED_PWM;
+            cmd.duration_ms = dur;
+            if (full_step) {
+                switch (s_heading) {
+                case HEADING_NORTH: r_i--; break;
+                case HEADING_EAST:  c_i++; break;
+                case HEADING_SOUTH: r_i++; break;
+                case HEADING_WEST:  c_i--; break;
+                default: break;
+                }
+            }
+            break;
+        case MOVE_DIR_DOWN:
+            cmd.type = MOTOR_CMD_BACK_STEP;
+            cmd.speed = DRIVE_SPEED_PWM;
+            cmd.duration_ms = dur;
+            if (full_step) {
+                switch (s_heading) {
+                case HEADING_NORTH: r_i++; break;
+                case HEADING_EAST:  c_i--; break;
+                case HEADING_SOUTH: r_i--; break;
+                case HEADING_WEST:  c_i++; break;
+                default: break;
+                }
+            }
+            break;
+        case MOVE_DIR_LEFT:
+            cmd.type = MOTOR_CMD_PIVOT_LEFT;
+            cmd.speed = PIVOT_SPEED_PWM;
+            cmd.duration_ms = dur;
+            if (full_step) {
+                next_h = (car_heading_t)(((unsigned)s_heading + 3u) % 4u);
+            }
+            break;
+        case MOVE_DIR_RIGHT:
+        default:
+            cmd.type = MOTOR_CMD_PIVOT_RIGHT;
+            cmd.speed = PIVOT_SPEED_PWM;
+            cmd.duration_ms = dur;
+            if (full_step) {
+                next_h = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
+            }
+            break;
+        }
+
+        if (r_i >= 0 && r_i < (int)MAZE_ROWS && c_i >= 0 && c_i < (int)MAZE_COLS &&
+            !is_wall_between(s_row, s_col, (uint8_t)r_i, (uint8_t)c_i)) {
+            next_r = (uint8_t)r_i;
+            next_c = (uint8_t)c_i;
+        }
+
+        s_pending_row = next_r;
+        s_pending_col = next_c;
+        s_pending_heading = next_h;
+        s_won_auto_step = true;
+        s_state = SM_MOVING_STEP;
+        out->has_motor_cmd = true;
+        out->motor_cmd = cmd;
+        show_message(out, "Auto-Returning", "Vision guided");
+        add_state(out);
         return;
     }
 
@@ -420,14 +531,15 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
         return;
 #else
         s_orb_active = false;
-        if (s_state != SM_REWARD_SEQUENCE && s_state != SM_WON) {
+        if (s_state != SM_REWARD_SEQUENCE && s_state != SM_WON &&
+            !s_auto_reset_active && !s_won_auto_step) {
             feedback_rgb(out, RGB_COLOR_RED);
             out->has_feedback_cmd = true;
             out->feedback_cmd.set_buzzer = true;
             out->feedback_cmd.buzzer_on = true;
             out->buzzer_timer = SM_TIMER_START;
         }
-        if (s_state == SM_MOVING_STEP) {
+        if (s_state == SM_MOVING_STEP && !s_auto_reset_active && !s_won_auto_step) {
             set_motor(out, MOTOR_CMD_STOP, 0u);
         }
         {
@@ -525,6 +637,10 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                 maybe_begin_reward(out);
             }
         } else if (ev->type == EV_VISION_LOST) {
+            if (tracked_at_end() && s_camera_at_end) {
+                /* Keep car driveable inside END cell even if roof marker inches past top corner marker */
+                break;
+            }
             s_camera_at_end = false;
             s_state = SM_MARKER_LOST;
             add_status(out, VISION_NOT_VISIBLE);
@@ -540,33 +656,68 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
     case SM_MOVING_STEP:
         if (ev->type == EV_LIMIT_HIT) {
             s_limit_hit = true;
+            maybe_begin_reward(out);
         } else if (ev->type == EV_LIMIT_RELEASED) {
             s_limit_hit = false;
         } else if (ev->type == EV_STEP_FINISHED) {
-            s_row = s_pending_row;
-            s_col = s_pending_col;
-            s_heading = s_pending_heading;
-            add_position(out);
-            if (s_auto_reset_active) {
-                s_auto_reset_idx++;
-                if (s_auto_reset_idx < AUTO_RESET_STEP_COUNT) {
-                    start_auto_reset_step(out);
-                } else {
-                    s_auto_reset_active = false;
-                    reset_game(out);
-                }
+            if (s_auto_reset_active && s_auto_reset_pausing) {
+                s_auto_reset_pausing = false;
+                start_auto_reset_step(out);
             } else {
-                s_state = SM_WAIT_VISION;
+                s_row = s_pending_row;
+                s_col = s_pending_col;
+                s_heading = s_pending_heading;
+                add_position(out);
+                if (s_won_auto_step) {
+                    s_won_auto_step = false;
+                    s_state = SM_WON;
+                    {
+                        char line[SM_TX_LINE_MAX_LEN];
+                        (void)protocol_fmt_step_done(line, sizeof(line));
+                        add_tx(out, line);
+                    }
+                    add_state(out);
+                } else if (s_auto_reset_active) {
+                    s_auto_reset_idx++;
+                    if (s_auto_reset_idx < AUTO_RESET_STEP_COUNT) {
+                        /* Wait with motors stopped before starting the next auto-reset step */
+                        s_auto_reset_pausing = true;
+                        out->has_motor_cmd = true;
+                        out->motor_cmd.type = MOTOR_CMD_PAUSE;
+                        out->motor_cmd.speed = 0u;
+                        out->motor_cmd.duration_ms = AUTO_RESET_PAUSE_MS;
+                        show_message(out, "Auto-Resetting", "Waiting...");
+                    } else {
+                        s_auto_reset_active = false;
+                        s_auto_reset_pausing = false;
+                        reset_game(out);
+                    }
+                } else {
+                    s_state = SM_WAIT_VISION;
+                    {
+                        char line[SM_TX_LINE_MAX_LEN];
+                        (void)protocol_fmt_step_done(line, sizeof(line));
+                        add_tx(out, line);
+                    }
+                    add_state(out);
+                }
+            }
+        } else if (ev->type == EV_STEP_ABORTED) {
+            if (s_won_auto_step) {
+                s_won_auto_step = false;
+                s_row = s_pending_row;
+                s_col = s_pending_col;
+                s_heading = s_pending_heading;
+                add_position(out);
+                s_state = SM_WON;
                 {
                     char line[SM_TX_LINE_MAX_LEN];
                     (void)protocol_fmt_step_done(line, sizeof(line));
                     add_tx(out, line);
                 }
-                add_state(out);
-            }
-        } else if (ev->type == EV_STEP_ABORTED) {
-            if (s_auto_reset_active) {
+            } else if (s_auto_reset_active) {
                 s_auto_reset_active = false;
+                s_auto_reset_pausing = false;
                 s_state = SM_WON;
                 set_motor(out, MOTOR_CMD_STOP, 0u);
                 {
@@ -595,6 +746,14 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             s_limit_hit = false;
         }
         if (ev->type == EV_VISION_LOST) {
+            if (tracked_at_end() && s_camera_at_end) {
+                s_state = SM_READY;
+                add_status(out, VISION_SYNCED);
+                add_state(out);
+                show_message(out, "At Finish Cell", "Drive to limit");
+                maybe_begin_reward(out);
+                break;
+            }
             s_camera_at_end = false;
             s_state = SM_MARKER_LOST;
             add_status(out, VISION_NOT_VISIBLE);
@@ -668,12 +827,40 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
         break;
 
     case SM_REWARD_SEQUENCE:
-        if (ev->type == EV_TIMER_SERVO_DONE) {
+        if (ev->type == EV_TIMER_SERVO_DONE && !s_reward_stepping_back) {
+            int rr = (int)s_row;
+            int rc = (int)s_col;
             out->servo_timer = SM_TIMER_STOP;
             out->has_feedback_cmd = true;
             out->feedback_cmd.set_servo = true;
             out->feedback_cmd.servo_angle_deg = 0u;
-            set_motor(out, MOTOR_CMD_STOP, 0u);
+            /* Official Spec Phase 4: execute 1 step back to reveal dropped plate */
+            switch (s_heading) {
+            case HEADING_NORTH: rr++; break;
+            case HEADING_EAST:  rc--; break;
+            case HEADING_SOUTH: rr--; break;
+            case HEADING_WEST:  rc++; break;
+            default: break;
+            }
+            if (rr >= 0 && rr < (int)MAZE_ROWS && rc >= 0 && rc < (int)MAZE_COLS &&
+                !is_wall_between(s_row, s_col, (uint8_t)rr, (uint8_t)rc)) {
+                s_pending_row = (uint8_t)rr;
+                s_pending_col = (uint8_t)rc;
+            } else {
+                s_pending_row = s_row;
+                s_pending_col = s_col;
+            }
+            s_pending_heading = s_heading;
+            s_reward_stepping_back = true;
+            set_motor(out, MOTOR_CMD_BACK_STEP, STEP_BACKWARD_MS);
+            show_message(out, "Reward dropped", "1 step back...");
+        } else if ((ev->type == EV_STEP_FINISHED || ev->type == EV_STEP_ABORTED) &&
+                   s_reward_stepping_back) {
+            s_reward_stepping_back = false;
+            s_row = s_pending_row;
+            s_col = s_pending_col;
+            s_heading = s_pending_heading;
+            add_position(out);
             s_state = SM_WON;
             {
                 char line[SM_TX_LINE_MAX_LEN];
@@ -690,6 +877,23 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             s_limit_hit = false;
         } else if (ev->type == EV_LIMIT_HIT) {
             s_limit_hit = true;
+        } else if (ev->type == EV_VISION_CELL &&
+                   cell_in_bounds(ev->data.cell.row, ev->data.cell.col)) {
+            bool changed = false;
+            if (s_row != ev->data.cell.row || s_col != ev->data.cell.col) {
+                s_row = ev->data.cell.row;
+                s_col = ev->data.cell.col;
+                changed = true;
+            }
+            if (ev->data.cell.has_heading &&
+                ev->data.cell.heading <= HEADING_WEST &&
+                s_heading != ev->data.cell.heading) {
+                s_heading = ev->data.cell.heading;
+                changed = true;
+            }
+            if (changed) {
+                add_position(out);
+            }
         }
         break;
     }

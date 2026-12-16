@@ -17,10 +17,10 @@
 
 static bool is_digit(char c) { return c >= '0' && c <= '9'; }
 
-/* Parse an unsigned decimal token (1..3 digits). Returns false if invalid. */
+/* Parse an unsigned decimal token (1..4 digits). Returns false if invalid. */
 static bool parse_small_uint(const char *s, size_t len, uint32_t *out)
 {
-    if (len == 0u || len > 3u) {
+    if (len == 0u || len > 4u) {
         return false;
     }
     uint32_t v = 0u;
@@ -124,6 +124,27 @@ bool protocol_parse_line(const char *line, sys_event_t *out_event)
         }
         out_event->type = EV_CMD_MOVE;
         out_event->data.dir = d;
+        return true;
+    }
+
+    if (strcmp(tok[0], "ASTEP") == 0) {
+        uint32_t dur = 0u;
+        if (n != 3u || tok[1][1] != '\0' ||
+            !parse_small_uint(tok[2], strlen(tok[2]), &dur) ||
+            dur < 80u || dur > 3000u) {
+            return false;
+        }
+        move_dir_t d;
+        switch (tok[1][0]) {
+            case 'U': d = MOVE_DIR_UP;    break;
+            case 'D': d = MOVE_DIR_DOWN;  break;
+            case 'L': d = MOVE_DIR_LEFT;  break;
+            case 'R': d = MOVE_DIR_RIGHT; break;
+            default:  return false;
+        }
+        out_event->type = EV_CMD_AUTO_STEP;
+        out_event->data.auto_step.dir = d;
+        out_event->data.auto_step.duration_ms = (uint16_t)dur;
         return true;
     }
 

@@ -47,7 +47,7 @@ import calibrate as _cal  # noqa: E402
 ACQUIRE_FRAMES = 3       # consistent frames before the first cell is reported
 CHANGE_FRAMES = 5        # consistent frames before the reported cell changes
 LOST_TIMEOUT_S = 0.5     # no detection for this long -> visible = False
-HEADING_HYSTERESIS_DEG = 50.0  # keep snapped heading while raw is within this
+HEADING_HYSTERESIS_DEG = 45.0  # strict 90-deg cardinal quadrant snap (0, 90, 180, 270)
 CAR_HEADING_OFFSET_DEG = 0.0   # add 90/180/270 if ArUco ID 0 is taped rotated on roof
 _HEADING_CARDINAL = {0: "N", 90: "E", 180: "S", 270: "W"}
 CAMERA_SCAN = 4          # try camera_index .. camera_index+3
@@ -92,6 +92,7 @@ class VisionTracker:
             "row": None,
             "col": None,
             "heading_deg": None,
+            "raw_heading_deg": None,  # type: ignore[typeddict-unknown-key]
             "timestamp": time.monotonic(),
         }
         self._lock = threading.Lock()
@@ -277,7 +278,7 @@ class VisionTracker:
         if self._state["visible"] and \
                 (now - self._last_detect_ts) > LOST_TIMEOUT_S:
             self._state.update(visible=False, row=None, col=None,
-                               heading_deg=None)
+                               heading_deg=None, raw_heading_deg=None)  # type: ignore[call-arg]
             self._cand = None
             self._cand_count = 0
             self._cell = None
@@ -314,6 +315,7 @@ class VisionTracker:
                     self._state["visible"] = True
                     self._state["row"], self._state["col"] = self._cell
                     self._state["heading_deg"] = self._heading_snap
+                    self._state["raw_heading_deg"] = round(float(heading), 1)  # type: ignore[typeddict-unknown-key]
             else:
                 self._expire_if_lost(now)
             self._state["timestamp"] = now

@@ -1,22 +1,39 @@
 "use strict";
-/* Logic Grid Car UI (Silver Arrows theme).
- * All server text is inserted with textContent (no innerHTML). */
+/* ==========================================================================
+ * Team 49 — DEFENDER · LOGIC GRID 49 (Tasman Petrol SV OCTA HMI)
+ * Pure front-end controller + 60 FPS Canvas FX (Zero firmware rebuild needed).
+ * All server text is inserted via textContent (no innerHTML).
+ * ========================================================================== */
 
 const $ = (id) => document.getElementById(id);
-const BLOCKED_STATES = new Set(["MOVING_STEP", "WAIT_VISION", "DESYNC_PAUSE",
-                                "MARKER_LOST", "REWARD_SEQUENCE", "WON"]);
-const KEY_TO_DIR = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+const BLOCKED_STATES = new Set([
+  "MOVING_STEP", "WAIT_VISION", "DESYNC_PAUSE",
+  "MARKER_LOST", "REWARD_SEQUENCE", "WON"
+]);
+const KEY_TO_DIR = {
+  ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right"
+};
+const HEADING_DELTA = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // N, E, S, W
+const HEADING_LABEL = ["0° N", "90° E", "180° S", "270° W"];
 
-let st = null;            // last snapshot from server
-let code = "";            // keypad buffer
-let gridKey = "";         // rows x cols currently rendered
+let st = null;            // latest snapshot from /api/stream or /api/state
+let code = "";            // 4-digit keypad buffer
+let gridKey = "";         // rendered grid signature
 let lastSeq = -1;
 let toastTimer = null;
 let pollTimer = null;
-let carAngle = null;      // cumulative rotation (avoids 270 -> 0 spinning the long way)
+let carAngle = null;      // cumulative shortest-turn rotation (deg)
+let prevCell = null;      // [row, col] for automatic tire-track recording
 let wheelTimer = null;
 let ledTimers = [];
 let winSpoken = false;
+let beamsOn = true;
+let pipOpen = false;
+
+// 60 FPS Canvas FX state
+let trailNodes = [];      // [{x, y, alpha}] smooth curved off-road chevron tire track waypoints
+let shockwaves = [];      // [{x, y, r, alpha}]
+let autoSpline = null;    // [{x, y}] active during AUTO_RESET return
 
 const DIR_VOICE = {
   up: "Moving forward",
@@ -33,10 +50,10 @@ function speak(text) {
     u.rate = 1.05;
     u.volume = 1.0;
     window.speechSynthesis.speak(u);
-  } catch (e) { /* ignore if speech API blocked */ }
+  } catch (e) { /* ignore if speech synthesis unavailable */ }
 }
 
-/* ----------------------------------------------------------------- helpers */
+/* ----------------------------------------------------------------- network */
 async function post(url, body) {
   try {
     const r = await fetch(url, {
@@ -55,6 +72,7 @@ async function post(url, body) {
 
 function showToast(text, ms = 3500) {
   const t = $("toast");
+  if (!t) return;
   if (!text) { t.classList.add("hidden"); return; }
   t.textContent = text;
   t.classList.remove("hidden");
@@ -62,15 +80,16 @@ function showToast(text, ms = 3500) {
   toastTimer = setTimeout(() => t.classList.add("hidden"), ms);
 }
 
-/* ------------------------------------------------------------------ keypad */
+/* ----------------------------------------------------------- Phase 1 Vault */
 function renderCode() {
   $("code-display").textContent = (code + "----").slice(0, 4).split("").join(" ");
 }
 
 function buildKeypad() {
   const pad = $("keypad");
-  ["1","2","3","4","5","6","7","8","9","C","0","⌫"].forEach((k) => {
+  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "⌫"].forEach((k) => {
     const b = document.createElement("button");
+    b.type = "button";
     b.textContent = k;
     b.addEventListener("click", () => pressKey(k));
     pad.appendChild(b);
@@ -86,11 +105,16 @@ function pressKey(k) {
 
 async function submitCode() {
   if (code.length !== 4) { showToast("Enter 4 digits first", 2000); return; }
+  const card = $("showcase-card");
+  if (card) {
+    card.classList.add("unlocking");
+    setTimeout(() => card.classList.remove("unlocking"), 700);
+  }
   const ok = await post("/api/key", { code });
   if (ok) { code = ""; renderCode(); }
 }
 
-/* ---------------------------------------------------------- steering wheel */
+/* ------------------------------------------------ Vehicle & Cockpit FX */
 function leds() { return Array.from(document.querySelectorAll("#leds .led")); }
 
 function clearLeds() {
@@ -104,60 +128,145 @@ function setWheelScreen(gear, label) {
   $("wheel-label").textContent = label;
 }
 
-/* Animate the wheel for one of the 4 buttons. */
-function wheelAction(dir) {
+function setSteerReadout(degText) {
+  const sr = $("steer-readout");
+  if (sr) sr.textContent = "STEER · " + degText;
+}
+
+function steerFrontTires(deg) {
+  const fl = $("tire-fl"), fr = $("tire-fr");
+  const vis = deg === 0 ? "0" : "1";
+  if (fl) {
+    fl.setAttribute("transform", `translate(24, 62) rotate(${deg})`);
+    fl.setAttribute("opacity", vis);
+  }
+  if (fr) {
+    fr.setAttribute("transform", `translate(116, 62) rotate(${deg})`);
+    fr.setAttribute("opacity", vis);
+  }
+}
+
+function setBrakeLights(on) {
+  const bl = $("brake-lights");
+  if (bl) bl.setAttribute("opacity", on ? "0.95" : "0");
+}
+
+function setInclinometer(pitchDeg, rollDeg, customText) {
+  const ic = $("inclino-car");
+  const iv = $("inclino-vals");
+  if (ic) {
+    const rot = -pitchDeg * 1.4 + rollDeg * 0.6;
+    const ty = -pitchDeg * 0.5;
+    ic.style.transform = `translateY(${ty}px) rotate(${rot}deg)`;
+  }
+  if (iv) {
+    iv.textContent = customText || `PITCH ${pitchDeg >= 0 ? "+" : ""}${pitchDeg}° · ROLL ${rollDeg >= 0 ? "+" : ""}${rollDeg}°`;
+  }
+}
+
+function setRpmOffset(offset, color = "#d5dce4") {
+  const arc = $("rpm-arc");
+  if (!arc) return;
+  arc.setAttribute("stroke-dashoffset", String(offset));
+  arc.setAttribute("stroke", color);
+}
+
+/* Animate steering wheel, paddles, RPM arc, front tires, brake lights & inclinometer */
+function wheelAction(dir, blocked = false) {
   const w = $("wheel");
   clearTimeout(wheelTimer);
   clearLeds();
   w.classList.remove("turn-left", "turn-right", "throttle", "reverse");
-  void w.getBoundingClientRect();           // restart CSS animations
+  $("paddle-l").classList.remove("active");
+  $("paddle-r").classList.remove("active");
+  void w.getBoundingClientRect();
 
   const all = leds();
+
+  if (blocked) {
+    setBrakeLights(true);
+    setWheelScreen("!", "BLOCKED");
+    setRpmOffset(135, "#ff6b35");
+    setInclinometer(-4, 0, "ABS BRAKE · LOCK");
+    all.forEach((l) => l.classList.add("on"));
+    wheelTimer = setTimeout(() => {
+      setBrakeLights(false);
+      setRpmOffset(420);
+      setInclinometer(0, 0);
+      clearLeds();
+      idleWheelScreen();
+    }, 780);
+    return;
+  }
+
   if (dir === "left" || dir === "right") {
-    w.classList.add(dir === "left" ? "turn-left" : "turn-right");
-    setWheelScreen(dir === "left" ? "◀" : "▶", dir === "left" ? "TURN LEFT" : "TURN RIGHT");
-    // light LEDs from the turning side
-    const order = dir === "left" ? all : all.slice().reverse();
-    order.slice(0, 4).forEach((l, i) => ledTimers.push(setTimeout(() => l.classList.add("on"), i * 60)));
+    const isLeft = dir === "left";
+    w.classList.add(isLeft ? "turn-left" : "turn-right");
+    $(isLeft ? "paddle-l" : "paddle-r").classList.add("active");
+    steerFrontTires(isLeft ? -26 : 26);
+    setSteerReadout(isLeft ? "-74° L" : "+74° R");
+    setWheelScreen(isLeft ? "◀" : "▶", isLeft ? "PIVOT LEFT" : "PIVOT RIGHT");
+    setRpmOffset(245);
+    setInclinometer(0, isLeft ? 4 : -4);
+    const order = isLeft ? all : all.slice().reverse();
+    order.slice(0, 5).forEach((l, i) =>
+      ledTimers.push(setTimeout(() => l.classList.add("on"), i * 55))
+    );
   } else if (dir === "up") {
     w.classList.add("throttle");
-    setWheelScreen("1", "THROTTLE");
-    // shift lights sweep up to the limiter, then flash
-    all.forEach((l, i) => ledTimers.push(setTimeout(() => l.classList.add("on"), i * 55)));
-    ledTimers.push(setTimeout(() => all.forEach((l) => l.classList.remove("on")), 700));
-    ledTimers.push(setTimeout(() => all.forEach((l) => l.classList.add("on")), 800));
+    steerFrontTires(0);
+    setSteerReadout("0°");
+    setWheelScreen("D1", "THROTTLE");
+    setRpmOffset(115);
+    setInclinometer(3, 0);
+    all.forEach((l, i) =>
+      ledTimers.push(setTimeout(() => l.classList.add("on"), i * 50))
+    );
+    ledTimers.push(setTimeout(() => all.forEach((l) => l.classList.remove("on")), 680));
+    ledTimers.push(setTimeout(() => all.forEach((l) => l.classList.add("on")), 780));
   } else if (dir === "down") {
     w.classList.add("reverse");
+    steerFrontTires(0);
+    setSteerReadout("0°");
+    setBrakeLights(true);
     setWheelScreen("R", "REVERSE");
-    const reds = all.filter((l) => l.classList.contains("r"));
-    [0, 250, 500].forEach((t) => {
-      ledTimers.push(setTimeout(() => reds.forEach((l) => l.classList.add("on")), t));
-      ledTimers.push(setTimeout(() => reds.forEach((l) => l.classList.remove("on")), t + 150));
+    setRpmOffset(265, "#f5a623");
+    setInclinometer(-3, 0);
+    const ambers = all.filter((l) => l.classList.contains("r") || l.classList.contains("b"));
+    [0, 240, 480].forEach((t) => {
+      ledTimers.push(setTimeout(() => ambers.forEach((l) => l.classList.add("on")), t));
+      ledTimers.push(setTimeout(() => ambers.forEach((l) => l.classList.remove("on")), t + 140));
     });
   }
 
   wheelTimer = setTimeout(() => {
     w.classList.remove("turn-left", "turn-right", "throttle", "reverse");
+    $("paddle-l").classList.remove("active");
+    $("paddle-r").classList.remove("active");
+    steerFrontTires(0);
+    setSteerReadout("0°");
+    setBrakeLights(false);
+    setRpmOffset(420);
+    setInclinometer(0, 0);
     clearLeds();
     idleWheelScreen();
-  }, 1000);
+  }, 920);
 }
 
 function idleWheelScreen() {
   if (!st) { setWheelScreen("N", "READY"); return; }
   const label = st.state_name === "READY" ? "READY" : st.state_name.replace(/_/g, " ");
-  setWheelScreen(st.state_name === "MOVING_STEP" ? "•" : "N", label.slice(0, 14));
+  setWheelScreen(st.state_name === "MOVING_STEP" ? "D" : "N", label.slice(0, 14));
 }
 
 function flashButton(dir) {
   const b = document.querySelector(`.dpad button[data-dir="${dir}"]`);
   if (!b) return;
   b.classList.add("pressed");
-  setTimeout(() => b.classList.remove("pressed"), 220);
+  setTimeout(() => b.classList.remove("pressed"), 230);
 }
 
-const HEADING_DELTA = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // N, E, S, W
-
+/* ----------------------------------------------------- Wall & Sonar Checks */
 function hasWallBetween(cfg, r1, c1, r2, c2) {
   const walls = (cfg && cfg.walls) || [];
   for (const w of walls) {
@@ -176,9 +285,59 @@ function checkBlockedMove(s, dir) {
   const sign = dir === "up" ? 1 : -1;
   const nr = s.row + sign * dr;
   const nc = s.col + sign * dc;
-  if (nr < 0 || nr >= s.config.rows || nc < 0 || nc >= s.config.cols) return "edge";
-  if (hasWallBetween(s.config, s.row, s.col, nr, nc)) return "wall";
+  if (nr < 0 || nr >= s.config.rows || nc < 0 || nc >= s.config.cols) {
+    if (dir === "up" && s.row === s.config.end[0] && s.col === s.config.end[1]) {
+      return null; // Unlimited forward movement in the END cell (0,0) ONLY
+    }
+    return { kind: "edge", nr, nc };
+  }
+  if (hasWallBetween(s.config, s.row, s.col, nr, nc)) {
+    return { kind: "wall", nr, nc };
+  }
   return null;
+}
+
+function cellCenterCanvas(r, c) {
+  const maze = $("maze");
+  const canvas = $("fx-canvas");
+  if (!maze || !canvas || !st || !st.config) return null;
+  const cells = maze.querySelectorAll(".cell");
+  const el = cells[r * st.config.cols + c];
+  if (!el) return null;
+  return {
+    x: el.offsetLeft - canvas.offsetLeft + el.offsetWidth / 2,
+    y: el.offsetTop - canvas.offsetTop + el.offsetHeight / 2,
+  };
+}
+
+function spawnWallShockwave(r1, c1, r2, c2) {
+  const canvas = $("fx-canvas");
+  const a = cellCenterCanvas(r1, c1);
+  if (!a || !canvas || !st || !st.config) return;
+  let sx = a.x, sy = a.y;
+  if (r2 < 0) sy = 4;
+  else if (r2 >= st.config.rows) sy = canvas.height - 4;
+  else if (c2 < 0) sx = 4;
+  else if (c2 >= st.config.cols) sx = canvas.width - 4;
+  else {
+    const b = cellCenterCanvas(r2, c2);
+    if (b) { sx = (a.x + b.x) / 2; sy = (a.y + b.y) / 2; }
+  }
+  shockwaves.push({ x: sx, y: sy, r: 6, alpha: 1.0 });
+  shockwaves.push({ x: sx, y: sy, r: 1, alpha: 0.75 });
+}
+
+function flashWallBetween(r1, c1, r2, c2) {
+  const keyA = `${r1},${c1}`, keyB = `${r2},${c2}`;
+  document.querySelectorAll(".wall-bar").forEach((b) => {
+    const match = (b.dataset.a === keyA && b.dataset.b === keyB) ||
+                  (b.dataset.a === keyB && b.dataset.b === keyA);
+    if (match || r2 < 0 || c2 < 0) {
+      b.classList.remove("hit");
+      void b.offsetWidth;
+      b.classList.add("hit");
+    }
+  });
 }
 
 function drive(dir) {
@@ -187,30 +346,38 @@ function drive(dir) {
   flashButton(dir);
   const blocked = st && st.orb !== false ? checkBlockedMove(st, dir) : null;
   if (blocked) {
-    flashWalls();
-    speak(blocked === "wall" ? "Wall ahead, blocked" : "Boundary ahead, blocked");
+    flashWallBetween(st.row, st.col, blocked.nr, blocked.nc);
+    spawnWallShockwave(st.row, st.col, blocked.nr, blocked.nc);
+    wheelAction(dir, true);
+    speak(blocked.kind === "wall" ? "Wall ahead, blocked" : "Boundary ahead, blocked");
     post("/api/move", { dir });
     return;
   }
-  wheelAction(dir);
+  wheelAction(dir, false);
   if (!st || st.orb !== false) speak(DIR_VOICE[dir]);
   post("/api/move", { dir });
 }
 
-/* -------------------------------------------------------------------- maze */
+/* ----------------------------------------------------------- 3x2 Maze DOM */
 function buildMaze(cfg) {
   const maze = $("maze");
   const car = $("car");
-  maze.querySelectorAll(".cell").forEach((c) => c.remove());
+  maze.querySelectorAll(".cell, .wall-bar, .aruco").forEach((e) => e.remove());
   maze.style.gridTemplateColumns = `repeat(${cfg.cols}, 1fr)`;
   maze.classList.toggle("portrait", cfg.rows > cfg.cols);
-  maze.querySelectorAll(".wall-bar, .aruco").forEach((e) => e.remove());
+
   for (let r = 0; r < cfg.rows; r++) {
     for (let c = 0; c < cfg.cols; c++) {
       const cell = document.createElement("div");
       cell.className = "cell";
-      if (r === cfg.start[0] && c === cfg.start[1]) { cell.classList.add("start"); cell.textContent = "START"; }
-      if (r === cfg.end[0] && c === cfg.end[1]) { cell.classList.add("end"); cell.textContent = "REWARD"; }
+      if (r === cfg.start[0] && c === cfg.start[1]) {
+        cell.classList.add("start");
+        cell.textContent = "START";
+      }
+      if (r === cfg.end[0] && c === cfg.end[1]) {
+        cell.classList.add("end");
+        cell.textContent = "REWARD";
+      }
       const id = document.createElement("span");
       id.className = "cell-id";
       id.textContent = `r${r}c${c}`;
@@ -218,43 +385,56 @@ function buildMaze(cfg) {
       maze.insertBefore(cell, car);
     }
   }
-  // physical foam walls, drawn as bars on the shared cell border (positioned in layoutWalls)
+
   (cfg.walls || []).forEach((w) => {
     const bar = document.createElement("div");
-    const vertical = w[0][0] === w[1][0];          // same row -> wall is a vertical line
+    const vertical = w[0][0] === w[1][0];
     bar.className = "wall-bar " + (vertical ? "v" : "h");
     bar.dataset.a = w[0].join(",");
     bar.dataset.b = w[1].join(",");
     maze.insertBefore(bar, car);
   });
-  // ArUco corner tags (TL, TR, BR, BL)
+
   [["tl", 4], ["tr", 3], ["br", 1], ["bl", 2]].forEach(([pos, id]) => {
     const t = document.createElement("div");
     t.className = "aruco " + pos;
-    t.textContent = id;
+    t.textContent = String(id);
     maze.insertBefore(t, car);
   });
+
+  syncCanvasSize();
+}
+
+function syncCanvasSize() {
+  const canvas = $("fx-canvas");
+  if (!canvas) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
+    canvas.width = w;
+    canvas.height = h;
+  }
 }
 
 function layoutWalls() {
   const maze = $("maze");
   if (!st || !st.config) return;
+  syncCanvasSize();
   const cols = st.config.cols;
   const cells = maze.querySelectorAll(".cell");
-  const T = 10;                                    // wall thickness (px)
+  const T = 11;
   maze.querySelectorAll(".wall-bar").forEach((bar) => {
     const [r1, c1] = bar.dataset.a.split(",").map(Number);
     const [r2, c2] = bar.dataset.b.split(",").map(Number);
     const a = cells[r1 * cols + c1];
     const b = cells[r2 * cols + c2];
     if (!a || !b) return;
-    if (r1 === r2) {                                 // vertical bar between side-by-side cells
+    if (r1 === r2) {
       const x = (Math.max(a.offsetLeft, b.offsetLeft) + Math.min(a.offsetLeft, b.offsetLeft) + a.offsetWidth) / 2;
       bar.style.left = `${x - T / 2}px`;
       bar.style.top = `${a.offsetTop}px`;
       bar.style.width = `${T}px`;
       bar.style.height = `${a.offsetHeight}px`;
-    } else {                                         // horizontal bar between stacked cells
+    } else {
       const y = (Math.max(a.offsetTop, b.offsetTop) + Math.min(a.offsetTop, b.offsetTop) + a.offsetHeight) / 2;
       bar.style.left = `${a.offsetLeft}px`;
       bar.style.top = `${y - T / 2}px`;
@@ -264,44 +444,211 @@ function layoutWalls() {
   });
 }
 
-function flashWalls() {
-  document.querySelectorAll(".wall-bar").forEach((b) => {
-    b.classList.remove("hit");
-    void b.offsetWidth;
-    b.classList.add("hit");
-  });
-}
-
 function placeCar(s) {
   const car = $("car");
   const maze = $("maze");
   const cells = maze.querySelectorAll(".cell");
   const idx = s.row * s.config.cols + s.col;
   const cell = cells[idx];
-  if (cell) {                      // align exactly to the cell (accounts for gaps)
+
+  // Record curved off-road mud-terrain tire-track waypoints whenever the Defender changes cell
+  if (prevCell && (prevCell[0] !== s.row || prevCell[1] !== s.col)) {
+    const p0 = cellCenterCanvas(prevCell[0], prevCell[1]);
+    const p1 = cellCenterCanvas(s.row, s.col);
+    if (p0 && p1) {
+      if (trailNodes.length === 0) {
+        trailNodes.push({ x: p0.x, y: p0.y, alpha: 0.92 });
+      }
+      trailNodes.push({ x: p1.x, y: p1.y, alpha: 0.95 });
+      if (trailNodes.length > 10) trailNodes.shift();
+    }
+  }
+  prevCell = [s.row, s.col];
+
+  if (cell) {
     car.style.left = `${cell.offsetLeft}px`;
     car.style.top = `${cell.offsetTop}px`;
     car.style.width = `${cell.offsetWidth}px`;
     car.style.height = `${cell.offsetHeight}px`;
   }
-  const target = (s.heading || 0) * 90;
+
+  const hIdx = ((s.heading || 0) % 4 + 4) % 4;
+  const target = hIdx * 90;
   if (carAngle === null) carAngle = target;
   else {
-    let delta = ((target - carAngle) % 360 + 540) % 360 - 180;   // shortest turn
+    const delta = ((target - carAngle) % 360 + 540) % 360 - 180;
     carAngle += delta;
   }
   $("car-svg").style.transform = `rotate(${carAngle}deg)`;
   car.classList.toggle("driving", !!s.moving);
+
+  const pc = $("pose-cell"), ph = $("pose-head");
+  if (pc) pc.textContent = `r${s.row}c${s.col}`;
+  if (ph) ph.textContent = HEADING_LABEL[hIdx];
+}
+
+function sampleRoundedSpline(nodes) {
+  /* Build a smooth corner-rounded path (quadratic Bezier corners) through cell waypoints */
+  if (nodes.length < 2) return [];
+  const pts = [];
+  const R = 38; // corner bend radius (px) for natural 4x4 turning arc
+  pts.push({ x: nodes[0].x, y: nodes[0].y, alpha: nodes[0].alpha });
+
+  for (let i = 1; i < nodes.length - 1; i++) {
+    const prev = nodes[i - 1], cur = nodes[i], next = nodes[i + 1];
+    const d1x = cur.x - prev.x, d1y = cur.y - prev.y;
+    const d2x = next.x - cur.x, d2y = next.y - cur.y;
+    const l1 = Math.hypot(d1x, d1y) || 1, l2 = Math.hypot(d2x, d2y) || 1;
+    const r = Math.min(R, l1 * 0.45, l2 * 0.45);
+    const enter = { x: cur.x - (d1x / l1) * r, y: cur.y - (d1y / l1) * r, alpha: cur.alpha };
+    const exit  = { x: cur.x + (d2x / l2) * r, y: cur.y + (d2y / l2) * r, alpha: cur.alpha };
+    pts.push(enter);
+    for (let s = 1; s <= 7; s++) {
+      const t = s / 8, mt = 1 - t;
+      pts.push({
+        x: mt * mt * enter.x + 2 * mt * t * cur.x + t * t * exit.x,
+        y: mt * mt * enter.y + 2 * mt * t * cur.y + t * t * exit.y,
+        alpha: cur.alpha,
+      });
+    }
+    pts.push(exit);
+  }
+  const last = nodes[nodes.length - 1];
+  pts.push({ x: last.x, y: last.y, alpha: last.alpha });
+  return pts;
+}
+
+function drawOffroadTireTracks(ctx) {
+  for (let i = trailNodes.length - 1; i >= 0; i--) {
+    trailNodes[i].alpha *= 0.9972;
+  }
+  while (trailNodes.length > 0 && trailNodes[0].alpha < 0.06) {
+    trailNodes.shift();
+  }
+  if (trailNodes.length < 2) return;
+
+  const poly = sampleRoundedSpline(trailNodes);
+  if (poly.length < 2) return;
+
+  const TRACK_HALF = 17.5; // half-track width matching Defender left/right wheels
+  const STEP_PX = 7.0;     // mud-terrain tread lug pitch
+  let carry = 0;
+  let lugIdx = 0;
+
+  for (let i = 0; i < poly.length - 1; i++) {
+    const a = poly[i], b = poly[i + 1];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const segLen = Math.hypot(dx, dy);
+    if (segLen < 0.5) continue;
+    const tx = dx / segLen, ty = dy / segLen;
+    const nx = -ty, ny = tx;
+
+    // Subtle dark rubber tire base contact shadow along each wheel path
+    [-1, 1].forEach((side) => {
+      ctx.strokeStyle = `rgba(8, 9, 11, ${a.alpha * 0.55})`;
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      ctx.moveTo(a.x + nx * TRACK_HALF * side, a.y + ny * TRACK_HALF * side);
+      ctx.lineTo(b.x + nx * TRACK_HALF * side, b.y + ny * TRACK_HALF * side);
+      ctx.stroke();
+    });
+
+    // Stamp realistic graphite/asphalt mud-terrain chevron lugs & shoulder blocks
+    let dist = carry;
+    while (dist <= segLen) {
+      const u = dist / segLen;
+      const cx = a.x + dx * u, cy = a.y + dy * u;
+      const al = (a.alpha * (1 - u) + b.alpha * u) * 0.48;
+
+      [-1, 1].forEach((side) => {
+        const wx = cx + nx * TRACK_HALF * side;
+        const wy = cy + ny * TRACK_HALF * side;
+
+        ctx.save();
+        ctx.translate(wx, wy);
+        ctx.rotate(Math.atan2(ty, tx));
+
+        // Left & right angled V-chevron rubber tread lugs
+        ctx.fillStyle = `rgba(165, 173, 184, ${al})`;
+        ctx.beginPath();
+        ctx.moveTo(-1.8, -3.4);
+        ctx.lineTo(1.6, -0.5);
+        ctx.lineTo(0.2, -0.5);
+        ctx.lineTo(-2.8, -2.5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(-1.8, 3.4);
+        ctx.lineTo(1.6, 0.5);
+        ctx.lineTo(0.2, 0.5);
+        ctx.lineTo(-2.8, 2.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Alternating outer shoulder mud-biters
+        const shY = (lugIdx % 2 === 0) ? -4.3 : 3.1;
+        ctx.fillStyle = `rgba(210, 216, 224, ${al * 0.72})`;
+        ctx.fillRect(-1.4, shY, 2.6, 1.2);
+
+        ctx.restore();
+      });
+
+      lugIdx++;
+      dist += STEP_PX;
+    }
+    carry = dist - segLen;
+  }
+}
+
+/* ------------------------------------------------- 60 FPS Canvas FX Loop */
+function renderFXLoop() {
+  const canvas = $("fx-canvas");
+  if (canvas && canvas.width > 0 && canvas.height > 0) {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // 1. Curved dual off-road mud-terrain chevron tire tracks
+    drawOffroadTireTracks(ctx);
+
+    // 2. Autopilot return waypoint spline (during AUTO_RESET)
+    if (autoSpline && autoSpline.length > 1) {
+      ctx.strokeStyle = "rgba(226, 232, 240, 0.85)";
+      ctx.lineWidth = 3.2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(autoSpline[0].x, autoSpline[0].y);
+      for (let i = 1; i < autoSpline.length; i++) {
+        ctx.lineTo(autoSpline[i].x, autoSpline[i].y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 3. Expanding LiDAR / Sonar wall-collision shockwave rings
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const sw = shockwaves[i];
+      sw.r += 2.0;
+      sw.alpha -= 0.032;
+      if (sw.alpha <= 0) { shockwaves.splice(i, 1); continue; }
+      ctx.strokeStyle = `rgba(255, 107, 53, ${sw.alpha})`;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  requestAnimationFrame(renderFXLoop);
 }
 
 /* ------------------------------------------------------------------ render */
 function visionText(s) {
   if (s.state_name === "DESYNC_PAUSE") return ["DESYNC DETECTED", "desync"];
-  if (s.state_name === "MARKER_LOST") return ["car NOT VISIBLE", "lost"];
+  if (s.state_name === "MARKER_LOST") return ["CAR NOT VISIBLE", "lost"];
   if (s.vision === "DESYNC") return ["DESYNC DETECTED", "desync"];
-  if (s.vision === "NOT_VISIBLE") return ["car NOT VISIBLE", "lost"];
-  if (s.vision === "SYNCED") return ["SYNCED", "synced"];
-  return ["", ""];
+  if (s.vision === "NOT_VISIBLE") return ["CAR NOT VISIBLE", "lost"];
+  if (s.vision === "SYNCED") return ["VISION SYNCED", "synced"];
+  return ["READY", "synced"];
 }
 
 function render(s) {
@@ -312,11 +659,15 @@ function render(s) {
   link.textContent = "link: " + s.link;
   link.className = "badge " + (linkOk ? "ok" : "bad");
   $("state").textContent = "state: " + s.state_name;
+
   const vs = $("vision-src");
   vs.textContent = "vision: " + s.vision_source;
   vs.classList.remove("hidden");
-  const camTab = $("cam-tab");
-  if (camTab) camTab.classList.toggle("hidden", s.vision_source !== "camera");
+
+  const hasCam = s.vision_source === "camera";
+  const camTab = $("cam-tab"), pipBtn = $("pip-btn");
+  if (camTab) camTab.classList.toggle("hidden", !hasCam);
+  if (pipBtn) pipBtn.classList.toggle("hidden", !hasCam);
 
   const gk = `${s.config.rows}x${s.config.cols}:${JSON.stringify(s.config.walls || [])}`;
   if (gk !== gridKey) { gridKey = gk; buildMaze(s.config); }
@@ -327,7 +678,15 @@ function render(s) {
   $("win-overlay").classList.toggle("hidden", s.phase !== "won");
   $("mock-panel").classList.toggle("hidden", s.mode !== "mock");
 
-  if (!locked) { placeCar(s); layoutWalls(); }
+  if (locked) {
+    carAngle = null;
+    prevCell = null;
+    autoSpline = null;
+    trailNodes = [];
+  } else {
+    layoutWalls();
+    placeCar(s);
+  }
 
   const [text, cls] = visionText(s);
   const banner = $("status-banner");
@@ -335,21 +694,37 @@ function render(s) {
   banner.className = "status " + cls;
 
   const orb = $("orb");
+  const orbCard = $("orb-card");
   orb.textContent = s.orb === null ? "ORB · UNKNOWN"
-                  : s.orb ? "ORB · ACTIVE" : "ORB · INACTIVE";
+                  : s.orb ? "BIO-ORB · ACTIVE" : "BIO-ORB · INACTIVE";
   orb.className = "orb " + (s.orb === null ? "unknown" : s.orb ? "on" : "off");
+  if (orbCard) orbCard.classList.toggle("orb-off", s.orb === false);
 
   const canDrive = linkOk && !BLOCKED_STATES.has(s.state_name) && !s.moving;
   document.querySelectorAll(".dpad button").forEach((b) => { b.disabled = !canDrive; });
-  const atReward = (s.row === s.config.end[0] && s.col === s.config.end[1])
-                || s.phase === "won" || s.state_name === "WON";
-  $("reset-btn").disabled = !linkOk || !atReward || !!s.moving || s.state_name === "REWARD_SEQUENCE";
+
+  const limitWon = s.phase === "won" || s.state_name === "WON";
+  $("reset-btn").classList.toggle("hidden", !limitWon);
+  $("reset-btn").disabled = !linkOk || !limitWon || !!s.moving;
+  $("normal-reset-btn").disabled = !linkOk;
   $("win-reset").disabled = !linkOk || !!s.moving;
+  $("win-normal-reset").disabled = !linkOk;
   $("start-btn").disabled = !linkOk;
-  if (locked) carAngle = null;
+
+  if (typeof s.trim_left === "number") $("trim-l-val").textContent = String(s.trim_left);
+  if (typeof s.trim_right === "number") $("trim-r-val").textContent = String(s.trim_right);
+  if (typeof s.pivot_left_ms === "number") $("trim-pl-val").textContent = `${s.pivot_left_ms}ms`;
+  if (typeof s.pivot_right_ms === "number") $("trim-pr-val").textContent = `${s.pivot_right_ms}ms`;
+  ["trim-l-dec", "trim-l-inc", "trim-r-dec", "trim-r-inc",
+   "trim-pl-dec", "trim-pl-inc", "trim-pr-dec", "trim-pr-inc"].forEach((id) => {
+    const el = $(id);
+    if (el) el.disabled = !linkOk;
+  });
 
   $("wheel").classList.toggle("moving", !!s.moving);
-  if (!wheelTimer || !$("wheel").className.baseVal.match(/turn|throttle|reverse/)) idleWheelScreen();
+  if (!wheelTimer || !$("wheel").className.baseVal.match(/turn|throttle|reverse/)) {
+    idleWheelScreen();
+  }
 
   const atEnd = s.phase === "won" || s.state_name === "REWARD_SEQUENCE" || s.state_name === "WON";
   if (atEnd && !winSpoken) {
@@ -377,22 +752,86 @@ function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
 function connectStream() {
   const es = new EventSource("/api/stream");
   es.onmessage = (e) => { stopPolling(); render(JSON.parse(e.data)); };
-  es.onerror = () => { $("link").textContent = "link: lost"; $("link").className = "badge bad"; startPolling(); };
+  es.onerror = () => {
+    $("link").textContent = "link: lost";
+    $("link").className = "badge bad";
+    startPolling();
+  };
 }
 
 /* -------------------------------------------------------------------- init */
 function init() {
   buildKeypad();
   renderCode();
+
   $("start-btn").addEventListener("click", submitCode);
   document.querySelectorAll(".dpad button").forEach((b) =>
-    b.addEventListener("click", () => drive(b.dataset.dir)));
+    b.addEventListener("click", () => drive(b.dataset.dir))
+  );
+  // Clickable steering wheel paddle shifters (- = left, + = right)
+  $("paddle-l").addEventListener("click", () => drive("left"));
+  $("paddle-r").addEventListener("click", () => drive("right"));
+
+  // Headlight Halo Beams toggle
+  $("beams-btn").addEventListener("click", () => {
+    beamsOn = !beamsOn;
+    const hb = $("headlight-beams");
+    if (hb) hb.setAttribute("opacity", beamsOn ? "0.95" : "0");
+    $("beams-btn").textContent = `💡 Halo Beams: ${beamsOn ? "ON" : "OFF"}`;
+  });
+
+  // Inline PiP Live OpenCV Camera Drawer toggle
+  $("pip-btn").addEventListener("click", () => {
+    pipOpen = !pipOpen;
+    const drawer = $("pip-drawer"), img = $("pip-img");
+    drawer.classList.toggle("hidden", !pipOpen);
+    img.src = pipOpen ? "/video_feed" : "";
+    $("pip-btn").textContent = pipOpen ? "hide cam hud" : "live cam hud";
+  });
+
   const triggerAutoReset = () => {
+    if (st && st.config) {
+      const pts = [[0, 0], [1, 0], [2, 0], [2, 1]]
+        .map(([r, c]) => cellCenterCanvas(r, c))
+        .filter(Boolean);
+      if (pts.length > 1) autoSpline = pts;
+    }
     speak("Returning to start");
     post("/api/auto_reset");
   };
+  const triggerNormalReset = () => {
+    autoSpline = null;
+    speak("Returning to keypad");
+    post("/api/reset");
+  };
   $("reset-btn").addEventListener("click", triggerAutoReset);
   $("win-reset").addEventListener("click", triggerAutoReset);
+  $("normal-reset-btn").addEventListener("click", triggerNormalReset);
+  $("win-normal-reset").addEventListener("click", triggerNormalReset);
+
+  const nudgeTrim = (dLeft, dRight, dPivL = 0, dPivR = 0) => {
+    const curL  = (st && typeof st.trim_left === "number") ? st.trim_left : 180;
+    const curR  = (st && typeof st.trim_right === "number") ? st.trim_right : 255;
+    const curPL = (st && typeof st.pivot_left_ms === "number") ? st.pivot_left_ms : 1600;
+    const curPR = (st && typeof st.pivot_right_ms === "number") ? st.pivot_right_ms : 850;
+    const nextL  = Math.max(0, Math.min(255, curL + dLeft));
+    const nextR  = Math.max(0, Math.min(255, curR + dRight));
+    const nextPL = Math.max(150, Math.min(3000, curPL + dPivL));
+    const nextPR = Math.max(150, Math.min(3000, curPR + dPivR));
+    $("trim-l-val").textContent = String(nextL);
+    $("trim-r-val").textContent = String(nextR);
+    $("trim-pl-val").textContent = `${nextPL}ms`;
+    $("trim-pr-val").textContent = `${nextPR}ms`;
+    post("/api/trim", { left: nextL, right: nextR, pivot_left_ms: nextPL, pivot_right_ms: nextPR });
+  };
+  $("trim-l-dec").addEventListener("click", () => nudgeTrim(-5, 0, 0, 0));
+  $("trim-l-inc").addEventListener("click", () => nudgeTrim(5, 0, 0, 0));
+  $("trim-r-dec").addEventListener("click", () => nudgeTrim(0, -5, 0, 0));
+  $("trim-r-inc").addEventListener("click", () => nudgeTrim(0, 5, 0, 0));
+  $("trim-pl-dec").addEventListener("click", () => nudgeTrim(0, 0, -50, 0));
+  $("trim-pl-inc").addEventListener("click", () => nudgeTrim(0, 0, 50, 0));
+  $("trim-pr-dec").addEventListener("click", () => nudgeTrim(0, 0, 0, -50));
+  $("trim-pr-inc").addEventListener("click", () => nudgeTrim(0, 0, 0, 50));
 
   $("m-orb-on").addEventListener("click", () => post("/api/mock/orb", { on: true }));
   $("m-orb-off").addEventListener("click", () => post("/api/mock/orb", { on: false }));
@@ -412,11 +851,15 @@ function init() {
       if (!e.repeat) drive(KEY_TO_DIR[e.key]);
     }
   });
-  window.addEventListener("resize", () => { if (st && st.phase !== "locked") { placeCar(st); layoutWalls(); } });
 
+  window.addEventListener("resize", () => {
+    if (st && st.phase !== "locked") { layoutWalls(); placeCar(st); }
+  });
+
+  requestAnimationFrame(renderFXLoop);
   fetch("/api/state").then((r) => r.json()).then(render).catch(() => {});
   connectStream();
-  startPolling();   // stopped as soon as the first SSE message arrives
+  startPolling();
 }
 
 init();
