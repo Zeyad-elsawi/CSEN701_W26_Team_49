@@ -1,7 +1,7 @@
 function figs = plot_ms03(saveFolder)
 %PLOT_MS03  Simulate MS_03_Team_49_Diagram.slx and plot its outputs (point 3 graphs).
 %
-%   plot_ms03          runs the built-in 19 s test scenario, draws 3 figures and
+%   plot_ms03          runs the built-in 24 s test scenario, draws 3 figures and
 %                      saves them as PNGs in MS_03/plots/
 %   plot_ms03('')      same, but does not save anything
 %   plot_ms03(folder)  saves the PNGs in the given folder
@@ -46,29 +46,31 @@ EV = {
     1.5  'marker seen'
     2.0  'UP, no hand'
     2.5  'hand on orb'
-    3.0  'UP'
-    4.0  'UP off grid'
-    4.2  'bad cmd 9'
-    4.5  'LEFT'
-    5.5  'RIGHT'
-    6.5  'RIGHT'
-    7.5  'UP + slip'
-    8.5  'UP (paused)'
-    9.5  'UP'
-    9.7  'hand off'
-    10.5 'marker lost'
-    11.0 'marker back'
-    13.0 'hand on'
-    13.5 'UP to END'
-    14.0 'limit switch'
-    18.0 'reset'
+    3.0  'UP into wall'
+    3.3  'DOWN off grid'
+    3.6  'bad cmd 9'
+    4.0  'LEFT'
+    6.0  'UP'
+    7.5  'RIGHT'
+    8.8  'UP + slip'
+    10.2 'UP (paused)'
+    11.0 'UP'
+    11.3 'hand off'
+    12.0 'marker lost'
+    12.5 'marker back'
+    14.7 'hand on'
+    15.2 'UP'
+    16.6 'UP to END'
+    17.8 'UP (inch)'
+    18.2 'limit switch'
+    23.0 'reset'
     };
 
 uiNames  = {'KEYPAD_LOCKED', 'READY', 'MOVING_STEP', 'WAIT_VISION', ...
             'DESYNC_PAUSE', 'MARKER_LOST', 'REWARD_SEQUENCE', 'WON'};
 msgNames = {'none', 'OK KEY', 'CODE INVALID', 'AUTH FAILED', 'SYNCED', ...
             'DESYNC DETECTED', 'NOT VISIBLE', 'WIN', 'ERR OUT_OF_BOUNDS', ...
-            'ERR BAD_CMD', 'ERR TIMEOUT'};
+            'ERR BAD_CMD', 'ERR TIMEOUT', 'ERR WALL'};
 cmdNames = {'STOP', 'FWD_STEP', 'BACK_STEP', 'PIVOT_LEFT', 'PIVOT_RIGHT'};
 
 C.blue   = [0.10 0.35 0.75];
@@ -125,7 +127,7 @@ styleAx(ax, stopT);
 ax = nexttile(tl);
 [t, y] = sig('ui_msg');
 stairs(ax, t, y, 'LineWidth', 1.6, 'Color', C.orange);
-yticks(ax, 0:10); yticklabels(ax, msgNames); ylim(ax, [-0.5 10.5]);
+yticks(ax, 0:11); yticklabels(ax, msgNames); ylim(ax, [-0.5 11.5]);
 ax.TickLabelInterpreter = 'none'; ax.FontSize = 7;
 ylabel(ax, 'ui\_msg');
 eventLines(ax, EV, false);
@@ -164,7 +166,7 @@ ax = nexttile(tl); hold(ax, 'on');
 stairs(ax, t, yl, 'LineWidth', 1.8, 'Color', C.blue);
 stairs(ax, t, yr, '--', 'LineWidth', 1.8, 'Color', C.orange);
 yline(ax, 0, 'Color', [0.7 0.7 0.7]);
-ylim(ax, [-220 220]); yticks(ax, [-180 -128 0 128 180]);
+ylim(ax, [-290 290]); yticks(ax, [-255 -180 0 180 255]);
 ylabel(ax, 'wheel PWM');
 legend(ax, {'motor\_l (left)', 'motor\_r (right)'}, 'Location', 'eastoutside', 'FontSize', 8);
 eventLines(ax, EV, false);
@@ -209,7 +211,7 @@ ax = nexttile(tl); hold(ax, 'on');
 [t, pr] = sig('pos_row'); [~, pc] = sig('pos_col');
 stairs(ax, t, pr, 'LineWidth', 1.8, 'Color', C.blue);
 stairs(ax, t, pc, '--', 'LineWidth', 1.8, 'Color', C.orange);
-ylim(ax, [-0.5 3.5]); yticks(ax, 0:3);
+ylim(ax, [-0.5 2.5]); yticks(ax, 0:2);
 ylabel(ax, 'cell');
 legend(ax, {'pos\_row', 'pos\_col'}, 'Location', 'eastoutside', 'FontSize', 8);
 eventLines(ax, EV, true);
@@ -227,7 +229,7 @@ ax = nexttile(tl); hold(ax, 'on');
 [t, um] = sig('ui_msg'); [~, lm] = sig('lcd_msg');
 stairs(ax, t, um, 'LineWidth', 1.2, 'Color', [0.65 0.65 0.65]);
 stairs(ax, t, lm, 'LineWidth', 2, 'Color', C.green);
-yticks(ax, 0:10); yticklabels(ax, msgNames); ylim(ax, [-0.5 10.5]);
+yticks(ax, 0:11); yticklabels(ax, msgNames); ylim(ax, [-0.5 11.5]);
 ax.TickLabelInterpreter = 'none'; ax.FontSize = 7;
 ylabel(ax, 'message');
 legend(ax, {'ui\_msg (set at once)', 'lcd\_msg (every 500 ms)'}, 'Location', 'eastoutside', 'FontSize', 8);
