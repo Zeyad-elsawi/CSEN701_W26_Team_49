@@ -240,25 +240,28 @@ for k = 1:size(locals, 1)
 end
 
 consts = {
-    % app/config.h
+    % app/config.h (commit 570e8aa: 3x2 maze, 330 mm cells)
     'CLUE_CODE',                4915
-    'MAZE_ROWS',                2
-    'MAZE_COLS',                4
-    'START_ROW',                1
-    'START_COL',                0
+    'MAZE_ROWS',                3
+    'MAZE_COLS',                2
+    'START_ROW',                2
+    'START_COL',                1
     'START_HEADING',            0
     'END_ROW',                  0
-    'END_COL',                  3
-    'STEP_FORWARD_MS',          600
-    'STEP_BACKWARD_MS',         600
-    'PIVOT_90_DEG_MS',          400
-    'DRIVE_SPEED_PWM',          180
-    'PIVOT_SPEED_PWM',          128     % 50% pivot speed verified on the car in MS_02
+    'END_COL',                  0
+    'STEP_FORWARD_MS',          900
+    'STEP_BACKWARD_MS',         900
+    'PIVOT_LEFT_90_DEG_MS',     1600    % left pivot is slower (weaker right motor)
+    'PIVOT_RIGHT_90_DEG_MS',    850
+    'DRIVE_SPEED_PWM',          255     % nominal drive speed, scaled by the per-wheel trims
+    'DRIVE_LEFT_PWM',           180     % left wheel trim (fast motor, removes right drift)
+    'DRIVE_RIGHT_PWM',          255     % right wheel trim (slower motor, full power)
+    'PIVOT_SPEED_PWM',          255     % pivots are untrimmed, full torque for the shell + caster
     'MOTOR_SPEED_MAX',          255     % drivers/motor_driver.h
     'BUZZER_WARNING_MS',        3000
     'DESYNC_PAUSE_MS',          1000
     'SERVO_REWARD_MS',          2000
-    'MOTION_TIMEOUT_MS',        2500    % watchdog: motor never answered
+    'MOTION_TIMEOUT_MS',        3000    % chart watchdog: > longest motion (1600 pivot + 900 step)
     'VISION_TIMEOUT_MS',        1500    % watchdog: laptop never answered
     'DISPLAY_PERIOD_TICKS',     50      % display_task: 50 x 10 ms = 500 ms
     'LEFT_RIGHT_MOVES_FORWARD', leftRightMovesForward
@@ -307,6 +310,7 @@ consts = {
     'MSG_ERR_BOUNDS',           8       % ERR OUT_OF_BOUNDS
     'MSG_ERR_BAD_CMD',          9       % ERR BAD_CMD
     'MSG_ERR_TIMEOUT',          10      % ERR TIMEOUT
+    'MSG_ERR_WALL',             11      % ERR WALL_BLOCKED
     };
 for k = 1:size(consts, 1)
     addData(ch, consts{k,1}, 'Constant', 'double', num2str(consts{k,2}));
@@ -338,12 +342,12 @@ mv  = addState(cdr, 'Moving', [210 860 430 300]);
 c1  = addState(mv, sprintf(['c1_Driving\nen: motor_cmd = mcmd;\n' ...
       ' car_drive(wheel_speed_left(mcmd), wheel_speed_right(mcmd));']), [225 915 405 80]);
 c1b = addState(mv, sprintf(['c1b_Forward\nen: motor_cmd = MOTOR_CMD_FWD_STEP;\n' ...
-      ' car_drive(DRIVE_SPEED_PWM, DRIVE_SPEED_PWM);']), [225 1060 405 80]);
+      ' car_drive(wheel_speed_left(MOTOR_CMD_FWD_STEP), wheel_speed_right(MOTOR_CMD_FWD_STEP));']), [225 1060 405 80]);
 
 eg = addState(cdr, 'Endgame', [660 860 500 300]);
 c2 = addState(eg, sprintf('c2_Halt\nen: car_stop();'), [680 935 130 70]);
 c3 = addState(eg, sprintf(['c3_StepBack\nen: motor_cmd = MOTOR_CMD_BACK_STEP;\n' ...
-      ' car_drive(-DRIVE_SPEED_PWM, -DRIVE_SPEED_PWM);']), [830 925 320 85]);
+      ' car_drive(wheel_speed_left(MOTOR_CMD_BACK_STEP), wheel_speed_right(MOTOR_CMD_BACK_STEP));']), [830 925 320 85]);
 c4 = addState(eg, sprintf('c4_Parked\nen: car_stop();'), [900 1070 150 70]);
 
 addDefault(cdr, c0);
@@ -469,7 +473,9 @@ addTrans(ses, z1, z1, '[cmd_key > 0 && !validate_code(cmd_key)]', 2, 2, 4);
 addTrans(gf, ses, z0, '[r]', 1, 9, 2);
 
 % Phase 2: ready / bio-auth gate / move planning.
-addTrans(ses, z2, z7, '[l && v && is_end_cell(cam_row, cam_col)]', 1, 1, 9);
+% Same as reward_condition_met() in app/state_machine.c: limit switch +
+% camera at END + virtual car at END.
+addTrans(ses, z2, z7, sprintf('[l && v && is_end_cell(cam_row, cam_col)\n && is_end_cell(pos_row, pos_col)]'), 1, 1, 9);
 addTrans(mz, z2, z8, '[!v]{CHECK.data = cell_index(pos_row, pos_col); send(CHECK);}', 2, 4, 11);
 addTrans(mz, z2, z3, '[cmd_move != MOVE_DIR_NONE && !h]', 3, 2, 10);
 addTrans(mz, z2, j,  '[cmd_move != MOVE_DIR_NONE && h]{plan_move(cmd_move);}', 4, 6, []);
@@ -492,8 +498,9 @@ addTrans(mz, z8, z2, 'VISION_EVT[VISION_EVT.data == VISION_SYNCED]{ui_msg = MSG_
 addTrans(mz, z8, z6, 'VISION_EVT[VISION_EVT.data == VISION_DESYNC]', 2, 9, 3);
 addTrans(mz, z8, z8, 'VISION_EVT[VISION_EVT.data == VISION_NOT_VISIBLE]', 3, 5, 7);
 
-% Phase 4: reward sequence ends when the car has stepped back.
-addTrans(ses, z7, z9, 'MOTOR_EVT[MOTOR_EVT.data == EV_STEP_FINISHED]', 1, 6, 0);
+% Phase 4: reward sequence ends when the car has stepped back; like the
+% firmware, the cell behind the car becomes the virtual position.
+addTrans(ses, z7, z9, 'MOTOR_EVT[MOTOR_EVT.data == EV_STEP_FINISHED]{retreat_pose();}', 1, 6, 0);
 end
 
 % ===========================================================================
@@ -560,13 +567,16 @@ addFcn(ch, 'car_stop()', [xA y0+1*dy wA h], {
 
 addFcn(ch, 'spd = wheel_speed_left(cmd)', [xA y0+2*dy wA h], {
     'function spd = wheel_speed_left(cmd)'
-    '% Left wheel speed for a motor_cmd_type_t. Pivots match car_turn_left /'
-    '% car_turn_right in drivers/motor_driver.c (left wheel back = pivot left).'
+    '% Left wheel speed for a motor_cmd_type_t. Straight steps go through'
+    '% scale_trim_speed() in drivers/motor_driver.c: DRIVE_SPEED_PWM scaled by'
+    '% the left trim. Pivots are untrimmed and match car_turn_left /'
+    '% car_turn_right (left wheel back = pivot left).'
+    'trimmed = round(DRIVE_SPEED_PWM * DRIVE_LEFT_PWM / DRIVE_SPEED_PWM);'
     'spd = 0;'
     'if cmd == MOTOR_CMD_FWD_STEP'
-    '    spd = DRIVE_SPEED_PWM;'
+    '    spd = trimmed;'
     'elseif cmd == MOTOR_CMD_BACK_STEP'
-    '    spd = -DRIVE_SPEED_PWM;'
+    '    spd = -trimmed;'
     'elseif cmd == MOTOR_CMD_PIVOT_LEFT'
     '    spd = -PIVOT_SPEED_PWM;'
     'elseif cmd == MOTOR_CMD_PIVOT_RIGHT'
@@ -576,12 +586,14 @@ addFcn(ch, 'spd = wheel_speed_left(cmd)', [xA y0+2*dy wA h], {
 
 addFcn(ch, 'spd = wheel_speed_right(cmd)', [xA y0+3*dy wA h], {
     'function spd = wheel_speed_right(cmd)'
-    '% Right wheel speed for a motor_cmd_type_t (mirror of wheel_speed_left).'
+    '% Right wheel speed for a motor_cmd_type_t (mirror of wheel_speed_left,'
+    '% scaled by the right trim).'
+    'trimmed = round(DRIVE_SPEED_PWM * DRIVE_RIGHT_PWM / DRIVE_SPEED_PWM);'
     'spd = 0;'
     'if cmd == MOTOR_CMD_FWD_STEP'
-    '    spd = DRIVE_SPEED_PWM;'
+    '    spd = trimmed;'
     'elseif cmd == MOTOR_CMD_BACK_STEP'
-    '    spd = -DRIVE_SPEED_PWM;'
+    '    spd = -trimmed;'
     'elseif cmd == MOTOR_CMD_PIVOT_LEFT'
     '    spd = PIVOT_SPEED_PWM;'
     'elseif cmd == MOTOR_CMD_PIVOT_RIGHT'
@@ -681,11 +693,33 @@ addFcn(ch, 'plan_move(mv)', [xB y0+1*dy wB h], {
     'else'
     '    valid = false;'
     'end'
+    '% Internal foam walls = MAZE_WALLS_INIT in app/config.h, one row per wall:'
+    '% [r1 c1 r2 c2] = the two cells it separates (checked in both directions).'
+    'walls = [1 1 2 1; 0 0 0 1];'
+    'blocked = false;'
+    'for k = 1:size(walls, 1)'
+    '    if (pos_row == walls(k,1) && pos_col == walls(k,2) && nr == walls(k,3) && nc == walls(k,4)) ...'
+    '            || (pos_row == walls(k,3) && pos_col == walls(k,4) && nr == walls(k,1) && nc == walls(k,2))'
+    '        blocked = true;'
+    '    end'
+    'end'
+    'outside = nr < 0 || nr > MAZE_ROWS - 1 || nc < 0 || nc > MAZE_COLS - 1;'
+    'atEnd = pos_row == END_ROW && pos_col == END_COL;'
     'move_ok = false;'
     'if ~valid'
     '    ui_msg = MSG_ERR_BAD_CMD;'
-    'elseif nr < 0 || nr > MAZE_ROWS - 1 || nc < 0 || nc > MAZE_COLS - 1'
+    'elseif outside && mv == MOVE_DIR_UP && atEnd'
+    '    % Like calculate_move(): inside the END cell UP may inch forward past the'
+    '    % grid edge so the car can press the limit switch. The cell does not change.'
+    '    tgt_row = pos_row;'
+    '    tgt_col = pos_col;'
+    '    tgt_heading = pos_heading;'
+    '    req_cmd = cmd;'
+    '    move_ok = true;'
+    'elseif outside'
     '    ui_msg = MSG_ERR_BOUNDS;'
+    'elseif blocked'
+    '    ui_msg = MSG_ERR_WALL;'
     'else'
     '    tgt_row = nr;'
     '    tgt_col = nc;'
@@ -761,8 +795,10 @@ addFcn(ch, 'ms = motion_duration(cmd)', [xB y0+8*dy wB h], {
     '    ms = STEP_FORWARD_MS;'
     'elseif cmd == MOTOR_CMD_BACK_STEP'
     '    ms = STEP_BACKWARD_MS;'
-    'elseif cmd == MOTOR_CMD_PIVOT_LEFT || cmd == MOTOR_CMD_PIVOT_RIGHT'
-    '    ms = PIVOT_90_DEG_MS;'
+    'elseif cmd == MOTOR_CMD_PIVOT_LEFT'
+    '    ms = PIVOT_LEFT_90_DEG_MS;'
+    'elseif cmd == MOTOR_CMD_PIVOT_RIGHT'
+    '    ms = PIVOT_RIGHT_90_DEG_MS;'
     'end'
     }, {'cmd', 'Input', 'double'; 'ms', 'Output', 'double'});
 
@@ -773,6 +809,30 @@ addFcn(ch, 'yes = needs_forward(cmd)', [xB y0+9*dy wB h], {
     'yes = LEFT_RIGHT_MOVES_FORWARD ~= 0 && ...'
     '      (cmd == MOTOR_CMD_PIVOT_LEFT || cmd == MOTOR_CMD_PIVOT_RIGHT);'
     }, {'cmd', 'Input', 'double'; 'yes', 'Output', 'boolean'});
+
+addFcn(ch, 'retreat_pose()', [xB y0+10*dy wB h], {
+    'function retreat_pose()'
+    '% Phase 4: after the reward the car has backed up one cell. Mirrors the'
+    '% SM_REWARD_SEQUENCE step back in app/state_machine.c: the cell behind the'
+    '% car becomes the virtual position if it is inside the grid and not behind'
+    '% a wall, otherwise the car is still in the END cell. Heading is unchanged.'
+    'dr = [-1 0 1 0];   % row step for heading N E S W'
+    'dc = [0 1 0 -1];   % col step for heading N E S W'
+    'nr = pos_row - dr(pos_heading + 1);'
+    'nc = pos_col - dc(pos_heading + 1);'
+    'walls = [1 1 2 1; 0 0 0 1];   % MAZE_WALLS_INIT (same table as plan_move)'
+    'blocked = nr < 0 || nr > MAZE_ROWS - 1 || nc < 0 || nc > MAZE_COLS - 1;'
+    'for k = 1:size(walls, 1)'
+    '    if (pos_row == walls(k,1) && pos_col == walls(k,2) && nr == walls(k,3) && nc == walls(k,4)) ...'
+    '            || (pos_row == walls(k,3) && pos_col == walls(k,4) && nr == walls(k,1) && nc == walls(k,2))'
+    '        blocked = true;'
+    '    end'
+    'end'
+    'if ~blocked'
+    '    pos_row = nr;'
+    '    pos_col = nc;'
+    'end'
+    }, {});
 end
 
 % ===========================================================================
@@ -784,13 +844,14 @@ addNote(ch, [2250 345 340 35], 'State-machine functions (mirror app/state_machin
 
 txt = joinLines({
     'LOGIC GRID CAR (MS_03) - the MS_02 chart, completed. Same Moore style as MS_02: output inside the state, input guard on the arrow, arrow from nowhere = initial state, ! = NOT.'
+    'MAZE (app/config.h): 3 rows x 2 cols, START (2,1) facing N, END (0,0). Internal walls between (1,1)-(2,1) and (0,0)-(0,1). Forward / back step 900 ms at L 180 / R 255 PWM (wheel trims), pivot left 1600 ms / right 850 ms at 255 PWM.'
     'RTOS SCHEDULING: chart step 10 ms = motor_task tick. Region execution order = FreeRTOS priority (highest first): 1 CarDrive = motor_task (prio 6) | 2 OrbAuth = sensor_task (prio 5, every(2,tick) = 20 ms) | 3 Vision = comm_task (prio 4) | 4 GameFlow = supervisor_task (prio 3) | 5 Reward = feedback_task (prio 2) | 6 Display = display_task (prio 1, counter of 50 ticks = 500 ms).'
     'Messages = FreeRTOS queues (length 10): STEP = xMotorQueue | MOTOR_EVT, VISION_EVT = xEventQueue (data = sys_event_type_t / vision_status_t) | CHECK = STEP_DONE line to the laptop | WIN_CAR, WIN_ORB, WIN_REWARD, SERVO_DONE = feedback queue / servo timer. after(..., msec) = FreeRTOS software timers (3 s buzzer, 1 s desync, 2 s servo, watchdogs). Every output has exactly one owner region (no shared globals).'
     'U: cmd_key = KEY code (0 = none) | cmd_move = MOVE 1 U, 2 D, 3 L, 4 R | h hand on orb | l limit switch | r reset | v ArUco visible | cam_row, cam_col = CELL r c from the laptop.'
-    'Y: ui = game_state_t (0 KEYPAD .. 7 WON) | ui_msg: 1 OK KEY, 2 CODE INVALID: ACCESS DENIED., 3 AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE., 4 SYNCED, 5 DESYNC DETECTED, 6 car NOT VISIBLE, 7 You have successfully completed the maze!, 8 ERR OUT_OF_BOUNDS, 9 ERR BAD_CMD, 10 ERR TIMEOUT | sync 1 SYNCED, 2 DESYNC, 3 NOT VISIBLE | rgb 1 red, 2 green, 3 blue | buzzer | motor_cmd + motor_l/motor_r (car_drive) | magnet | servo (deg) | pos_row, pos_col, pos_heading (0 N, 1 E, 2 S, 3 W) | lcd_msg.'
+    'Y: ui = game_state_t (0 KEYPAD .. 7 WON) | ui_msg: 1 OK KEY, 2 CODE INVALID: ACCESS DENIED., 3 AUTHENTICATION FAILED: PLACE HAND ON ORB TO ACTIVATE., 4 SYNCED, 5 DESYNC DETECTED, 6 car NOT VISIBLE, 7 You have successfully completed the maze!, 8 ERR OUT_OF_BOUNDS, 9 ERR BAD_CMD, 10 ERR TIMEOUT, 11 ERR WALL_BLOCKED | sync 1 SYNCED, 2 DESYNC, 3 NOT VISIBLE | rgb 1 red, 2 green, 3 blue | buzzer | motor_cmd + motor_l/motor_r (car_drive) | magnet | servo (deg) | pos_row, pos_col, pos_heading (0 N, 1 E, 2 S, 3 W) | lcd_msg.'
     'LEFT / RIGHT = pivot 90 deg in place (LEFT_RIGHT_MOVES_FORWARD = 0). Set it to 1 in build_ms03_diagram.m for pivot + one cell forward.'
     });
-addNote(ch, [20 1215 2570 200], txt);
+addNote(ch, [20 1215 2570 230], txt);
 end
 
 % ===========================================================================
@@ -821,7 +882,7 @@ for k = 1:numel(outputs)
 end
 
 set_param(mdl, 'SolverType', 'Fixed-step');
-set_param(mdl, 'Solver', 'FixedStepDiscrete', 'FixedStep', '0.01', 'StopTime', '19');
+set_param(mdl, 'Solver', 'FixedStepDiscrete', 'FixedStep', '0.01', 'StopTime', '24');
 set_param(mdl, 'SaveOutput', 'on', 'OutputSaveName', 'yout', 'SaveFormat', 'Dataset');
 trySetParam(mdl, 'ReturnWorkspaceOutputs', 'on');
 set_param(mdl, 'InitFcn', scenarioInitFcn());
@@ -831,22 +892,27 @@ function code = scenarioInitFcn()
 % Timeline of the built-in test (seconds). Pulses last exactly one 10 ms
 % sample; edges sit half a sample early so float rounding cannot skip them.
 [t, x] = pulses([0.5 1111; 1.0 4915]);                         S.cmd_key  = {t, x, false};
-[t, x] = pulses([2.0 1; 3.0 1; 4.0 1; 4.2 9; 4.5 3; 5.5 4; ...
-                 6.5 4; 7.5 1; 8.5 1; 9.5 1; 13.5 1]);          S.cmd_move = {t, x, false};
-[t, x] = steps(0, [2.5 1; 9.7 0; 13.0 1]);                     S.h        = {t, x, true};
-[t, x] = steps(0, [14.0 1; 16.6 0]);                           S.l        = {t, x, true};
-[t, x] = steps(0, [18.0 1; 18.05 0]);                          S.r        = {t, x, true};
-[t, x] = steps(0, [1.5 1; 10.5 0; 11.0 1]);                    S.v        = {t, x, true};
-[t, x] = steps(1, [3.4 0]);                                    S.cam_row  = {t, x, false};
-[t, x] = steps(0, [7.9 2; 13.9 3]);                            S.cam_col  = {t, x, false};
+% Route on the 3x2 maze: START (2,1) N -> LEFT (W) -> UP (2,0) -> RIGHT (N)
+% -> UP (1,0) -> UP (0,0) END, the reverse of the firmware's auto-reset path.
+[t, x] = pulses([2.0 1; 3.0 1; 3.3 2; 3.6 9; 4.0 3; 6.0 1; 7.5 4; ...
+                 8.8 1; 10.2 1; 11.0 1; 15.2 1; 16.6 1; 17.8 1]); S.cmd_move = {t, x, false};
+[t, x] = steps(0, [2.5 1; 11.3 0; 14.7 1]);                    S.h        = {t, x, true};
+[t, x] = steps(0, [18.2 1; 21.2 0]);                           S.l        = {t, x, true};
+[t, x] = steps(0, [23.0 1; 23.05 0]);                          S.r        = {t, x, true};
+[t, x] = steps(0, [1.5 1; 12.0 0; 12.5 1]);                    S.v        = {t, x, true};
+[t, x] = steps(2, [15.6 1; 17.0 0]);                           S.cam_row  = {t, x, false};
+[t, x] = steps(1, [6.5 0]);                                    S.cam_col  = {t, x, false};
 
 lines = {
     '% MS_03 Logic Grid Car - built-in test scenario (generated by stateflow/build_ms03_diagram.m).'
+    '% 3x2 maze, START (2,1) facing N, END (0,0), walls (1,1)-(2,1) and (0,0)-(0,1).'
     '%  0.5 wrong code 1111 | 1.0 code 4915 (camera not seen yet) | 1.5 marker visible'
-    '%  2.0 UP without hand -> AUTH FAILED | 2.5 hand on orb | 3.0 UP | 4.0 UP out of grid | 4.2 bad command 9'
-    '%  4.5 LEFT | 5.5 RIGHT | 6.5 RIGHT | 7.5 UP + wheel slip -> DESYNC | 8.5 UP during desync pause (ignored)'
-    '%  9.5 UP, hand removed at 9.7 -> step aborted + 3 s buzzer | 10.5-11.0 marker lost'
-    '%  13.0 hand back | 13.5 UP to END, limit switch 14.0 -> reward + step back | 18.0 reset'
+    '%  2.0 UP without hand -> AUTH FAILED | 2.5 hand on orb | 3.0 UP into wall (1,1)-(2,1) -> WALL BLOCKED'
+    '%  3.3 DOWN off the grid -> OUT_OF_BOUNDS | 3.6 bad command 9 | 4.0 LEFT (1600 ms) -> W'
+    '%  6.0 UP -> (2,0) | 7.5 RIGHT (850 ms) -> N | 8.8 UP, wheels slip, camera still (2,0) -> DESYNC'
+    '%  10.2 UP during desync pause (ignored) | 11.0 UP, hand removed at 11.3 -> step aborted + 3 s buzzer'
+    '%  12.0-12.5 marker lost | 14.7 hand back | 15.2 UP -> (1,0) | 16.6 UP -> (0,0) END'
+    '%  17.8 UP inside END (inch to the switch), limit switch 18.2 -> reward + step back to (1,0) | 23.0 reset'
     };
 f = fieldnames(S);
 for k = 1:numel(f)
