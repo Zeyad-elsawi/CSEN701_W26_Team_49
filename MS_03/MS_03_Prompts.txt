@@ -26,28 +26,97 @@ Member 6 - RTOS Part 2 (Kernel, Synchronization & RM Proof)
 ----------------------------------------------------------------------
 Firmware, Hardware Calibration & Bug Fixes (MS_03_Team_49_Code)
 ----------------------------------------------------------------------
-- "Invert motor controls to match physical chassis, add voice feedback, and fix RGB/orb/solenoid."
-  -> Inverted left & right motor polarities in drivers/motor_driver.c, swapped RGB_GREEN_PIN (9)
-     and RGB_BLUE_PIN (8) in drivers/rgb_led_driver.h, initialized electromagnet to HOLD at boot
-     in app/main.c, and added Web Speech API voice announcements in laptop_web/static/app.js.
-- "Configure 3x2 foam-board maze with hardcoded walls, unlimited forward in END cell, and Phase 4 1-step-back."
-  -> Updated app/config.h (MAZE_ROWS=3, MAZE_COLS=2, START=(2,1), END=(0,0), MAZE_WALLS_INIT),
-     enforced wall/edge blocking in app/state_machine.c and app.js, allowed unlimited forward
-     inside END cell (0,0) to reach the limit switch, and restored the Phase 4 1-step-back
-     reward reveal before emitting WIN.
-- "Fix straight-line drift, split Left/Right 90-deg turn timings, and add 5-step auto-reset with waits."
-  -> Added independent Left/Right wheel PWM trim (DRIVE_LEFT_PWM, DRIVE_RIGHT_PWM) and split
-     PIVOT_LEFT_90_DEG_MS / PIVOT_RIGHT_90_DEG_MS in app/config.h + motor_driver.c, added live
-     TRIM <L> <R> <L90> <R90> tuning over Wi-Fi/USB without reflashing, and implemented the
-     5-step AUTO_RESET (reverse, reverse, right, forward, left) with 650 ms inter-step pauses.
+- "Invert motor controls so forward/backward and left/right match the physical chassis, and add voice feedback from the laptop."
+  -> Inverted left and right motor polarities in drivers/motor_driver.c and added Web Speech API
+     voice prompts ("Moving forward/backward/left/right", "You reached the end!") in app.js.
+- "Blue and green LEDs are inverted on the RGB LED."
+  -> Swapped RGB_GREEN_PIN (GP9) and RGB_BLUE_PIN (GP8) in drivers/rgb_led_driver.h to match
+     the physical R-GND-B-G common-cathode LED without rewiring.
+- "Make it with the orb always on for testing, then return the orb to real physical sensor mode."
+  -> Toggled ORB_ALWAYS_ON in app/config.h for bench testing, then restored ORB_ALWAYS_ON = 0u
+     so the physical TTP223 capacitive touch orb (GP15) gates movement.
+- "Are you sure the solenoid is working properly? Check why it isn't holding before unlock."
+  -> Audited the full electromagnet chain (main.c, state_machine.c, supervisor_task.c,
+     feedback_task.c, electromagnet_driver.c/.h) and changed main.c to call
+     electromagnet_init_state(ELECTROMAGNET_RELAY_PIN, true) so GP21 holds from boot.
+- "Right and left rotations are much weaker after adding the 250 g 3D-printed body."
+  -> Tuned STEP_FORWARD_MS / STEP_BACKWARD_MS to 900 ms, raised PIVOT_SPEED_PWM to 255 (100%
+     duty cycle), and verified L298N ENA/ENB linear 100% DC enable in motor_driver.c.
+- "Movement forward is not straight, it shifts right (left wheel is much faster than right wheel)."
+  -> Added independent straight-line wheel PWM trim (DRIVE_LEFT_PWM / DRIVE_RIGHT_PWM) in
+     app/config.h and motor_driver.c, plus live TRIM <L> <R> tuning over Wi-Fi/USB via comm_task.c.
+- "The left motor is much stronger than the right motor; split left and right 90-degree turns so both rotate 90 degrees."
+  -> Split PIVOT_90_DEG_MS into independent PIVOT_LEFT_90_DEG_MS and PIVOT_RIGHT_90_DEG_MS in
+     app/config.h and state_machine.c, and extended TRIM to <L> <R> <L90_ms> <R90_ms>.
+- "Analyze our 37-second test video and current settings (L=170, R=245, L90=950ms, R90=1250ms) and recommend the exact trim values without rebuilding."
+  -> Extracted upright frames with OpenCV to measure ~20 deg left drift, ~110 deg right turn,
+     and ~72 deg left turn; calibrated live cockpit settings to L=190, R=245, L90=1150ms, R90=1050ms.
+- "Allow unlimited movement forward in the last cell ONLY to reach the limit switch, and produce the auto-reset button only when the limit switch is pressed."
+  -> Updated calculate_move() in app/state_machine.c, mock_pico.py, and checkBlockedMove() in
+     app.js to permit repeated forward moves inside END (0,0) while keeping all other walls/edges
+     blocked, and gated AUTO_RESET strictly on SM_WON (after limit switch + camera confirmation).
+- "Check the project spec screenshot: after clicking the limit switch, do we need to return by one step? If so, do that."
+  -> Restored the official Phase 4 1-step-back reveal in state_machine.c (after the 2 s 90-deg
+     servo rotation) to uncover the dropped reward plate before emitting WIN.
+- "Return auto-reset to reverse, reverse, right, forward, left with waiting timings between each step."
+  -> Added MOTOR_CMD_PAUSE in sm_types.h / motor_task.c and updated state_machine.c so AUTO_RESET
+     runs all 5 steps with a 650 ms full motor-stop wait (AUTO_RESET_PAUSE_MS) between maneuvers.
+- "When clicking normal reset, does the servo rotate 90 degrees again?"
+  -> Verified reset_game() in state_machine.c commands servo_angle_deg = 0 (closed) and re-arms
+     the electromagnet; 90 deg only fires during the 2 s Phase 4 reward sequence.
+- "Save the past build file in build_files as video_build_file before rebuilding."
+  -> Archived MS_03/build/ms_03_team_49.uf2 to MS_03/build_files/video_build_file.uf2 before
+     applying the new motor trim and paused 5-step auto-reset build.
 
 ----------------------------------------------------------------------
-AI Vision & Web UI (laptop_vision / laptop_web)
+Maze Layout, AI Vision & Protocol (laptop_vision / comms)
 ----------------------------------------------------------------------
-- "Identify car direction using ArUco ID 0, map physical corners (4,3,1,2), and sync pose live."
-  -> Updated laptop_vision/calibrate.py (CORNER_IDS=(4,3,1,2) preserving physical order) and
-     vision_tracker.py (45-deg cardinal snap, live heading sync via CELL <r> <c> <h>).
-- "Redesign web frontend with Black x Gray cockpit and Metallic Racing Green Defender 90."
-  -> Built Defender SV OCTA cockpit UI in laptop_web/templates/index.html, static/style.css, and
-     static/app.js with custom 3D Defender assets, steering wheel paddles, 60 FPS canvas tire
-     tracks & wall sonar, dual Normal Return + limit-gated Auto-Return, and live wheel/turn trim.
+- "What are the optimal grid dimensions for our car size on a 100 cm x 70 cm foam board? Make it a 3x2 grid with hardcoded walls so we cannot hit them."
+  -> Configured MAZE_ROWS=3, MAZE_COLS=2, MAZE_CELL_MM=330, START=(2,1), END=(0,0) and
+     MAZE_WALLS_INIT for (1,1)<->(2,1) and (0,0)<->(0,1) in app/config.h, state_machine.c, and UI.
+- "Identify the direction the car is facing using ArUco ID 0, and map our corner markers (IDs 1-4)."
+  -> Updated laptop_vision/calibrate.py with CORNER_IDS = (4, 3, 1, 2) preserving physical corner
+     order, extended protocol.c/h to CELL <row> <col> [h], and synced live ArUco heading every 0.4 s.
+- "No diagonal cutting at all — keep strict 90-degree rotations and block walls/boundaries."
+  -> Kept 4-cardinal snapping (0/90/180/270 deg) with HEADING_HYSTERESIS_DEG = 45.0 in
+     vision_tracker.py and preserved strict wall/outer-boundary enforcement across firmware and UI.
+- "Can I test without the cameras on, and how do we run over Wi-Fi?"
+  -> Documented running laptop_web/app.py with --host <pico-ip> (or --port COM5), --camera 1,
+     and --no-vision (FollowTracker fallback), plus finding the Pico IP via arp -a.
+
+----------------------------------------------------------------------
+Web UI Redesign (laptop_web)
+----------------------------------------------------------------------
+- "Redesign our frontend to be Land Rover Defender inspired with custom Metallic Racing Green car visuals, steering wheel animation, and our 3x2 walled maze (without needing a firmware rebuild)."
+  -> Generated 3D Metallic Racing Green Defender 90 assets (hero, top-down with steerable tires,
+     and SV OCTA steering wheel with clickable paddle shifters) and built 60 FPS canvas tire
+     tracks, wall sonar shockwaves, and autopilot spline in index.html, style.css, and app.js.
+- "Keep the green color only on the car and its extensions; make the rest of the website black x gray."
+  -> Updated style.css to Matte Black x Brushed Graphite / Platinum Gray while preserving
+     Metallic Racing Green on the lock-screen Defender, top-down maze car, and steering wheel.
+- "Add a normal return button (back to keypad) in addition to auto-return, and live wheel/turn trim controls."
+  -> Added always-available "RETURN TO KEYPAD" (/api/reset) alongside limit-gated "AUTO-RETURN TO
+     START" (/api/auto_reset) in both the cockpit and win modal, plus live L / R / L90 / R90 -/+
+     trim controls (/api/trim).
+
+----------------------------------------------------------------------
+3D-Printed Car Body (CAD), Hardware Wiring & Verification
+----------------------------------------------------------------------
+- "Compare candidate RC car bodies (Audi, BMW, Urus, Defender), adjust the Defender 90 width/wheel clearance for our 2WD chassis, and add rear mounting support cylinders."
+  -> Scaled and adapted the Land Rover Defender 90 shell to fit the 2WD chassis and turning
+     wheel clearance, aligned mounting posts with the SolidWorks chassis holes, and colored
+     grilles/glass/headlights black against the green body (exported to ms03_3D_printed _carbody.stl).
+- "Remind me of H-bridge, buzzer, relay, electromagnet, limit switch, and L298N +5V to Pico wiring."
+  -> Documented common-GND breadboard wiring, L298N +5V -> Pico VSYS (Pin 39) with 5V-EN jumper
+     and USB-disconnect safety warning, limit switch NO -> GP16 (Pin 21) / COM -> GND, and relay
+     VCC 5V + COM/NO wiring.
+- "Compare our JF-0530B 12V linear solenoid with a 6V JF-0826B solenoid, and check if the limit switch fired."
+  -> Compared force/voltage/current (5 N vs 20 N, 12V under-powered on 7.4V 2x18650 vs 6V pulsed
+     2 s at win, plus P20/15 flat holding magnet option) and provided the mid-step abort test for GP16.
+- "Check if MS_03_Team_49_Diagram.slx is updated and fully right, and explain Member 4-7 tasks."
+  -> Inspected the .slx Stateflow XML against MS_03 Description.pdf (20/20 functions implemented,
+     6 FreeRTOS-ordered parallel regions, 8 message queues, 1-step-back reward) and noted the 4
+     layout/calibration constants that differ from the later physical 3x2 board config.
+- "Run a hard check on MS_03, put the Evaluation folder in .gitignore, and push everything."
+  -> Added Evaluation/ to .gitignore, verified CMake Pico 2 W build, C protocol unit tests,
+     FreeRTOS host integration tests, vision_tracker --selftest, and web test_mock_flow.py.
