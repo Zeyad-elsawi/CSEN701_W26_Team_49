@@ -22,3 +22,32 @@ Member 6 - RTOS Part 2 (Kernel, Synchronization & RM Proof)
      BIT_MOTION_ABORT bug (steps cut to 10 ms after the orb was released once, win impossible,
      web RESET slow). Fixed in motor_task (clear at step start, per-slice WCET jobs) and
      supervisor_task (abort bit with every STOP); documented in RM_ANALYSIS.md section 7.
+
+----------------------------------------------------------------------
+Firmware, Hardware Calibration & Bug Fixes (MS_03_Team_49_Code)
+----------------------------------------------------------------------
+- "Invert motor controls to match physical chassis, add voice feedback, and fix RGB/orb/solenoid."
+  -> Inverted left & right motor polarities in drivers/motor_driver.c, swapped RGB_GREEN_PIN (9)
+     and RGB_BLUE_PIN (8) in drivers/rgb_led_driver.h, initialized electromagnet to HOLD at boot
+     in app/main.c, and added Web Speech API voice announcements in laptop_web/static/app.js.
+- "Configure 3x2 foam-board maze with hardcoded walls, unlimited forward in END cell, and Phase 4 1-step-back."
+  -> Updated app/config.h (MAZE_ROWS=3, MAZE_COLS=2, START=(2,1), END=(0,0), MAZE_WALLS_INIT),
+     enforced wall/edge blocking in app/state_machine.c and app.js, allowed unlimited forward
+     inside END cell (0,0) to reach the limit switch, and restored the Phase 4 1-step-back
+     reward reveal before emitting WIN.
+- "Fix straight-line drift, split Left/Right 90-deg turn timings, and add 5-step auto-reset with waits."
+  -> Added independent Left/Right wheel PWM trim (DRIVE_LEFT_PWM, DRIVE_RIGHT_PWM) and split
+     PIVOT_LEFT_90_DEG_MS / PIVOT_RIGHT_90_DEG_MS in app/config.h + motor_driver.c, added live
+     TRIM <L> <R> <L90> <R90> tuning over Wi-Fi/USB without reflashing, and implemented the
+     5-step AUTO_RESET (reverse, reverse, right, forward, left) with 650 ms inter-step pauses.
+
+----------------------------------------------------------------------
+AI Vision & Web UI (laptop_vision / laptop_web)
+----------------------------------------------------------------------
+- "Identify car direction using ArUco ID 0, map physical corners (4,3,1,2), and sync pose live."
+  -> Updated laptop_vision/calibrate.py (CORNER_IDS=(4,3,1,2) preserving physical order) and
+     vision_tracker.py (45-deg cardinal snap, live heading sync via CELL <r> <c> <h>).
+- "Redesign web frontend with Black x Gray cockpit and Metallic Racing Green Defender 90."
+  -> Built Defender SV OCTA cockpit UI in laptop_web/templates/index.html, static/style.css, and
+     static/app.js with custom 3D Defender assets, steering wheel paddles, 60 FPS canvas tire
+     tracks & wall sonar, dual Normal Return + limit-gated Auto-Return, and live wheel/turn trim.
