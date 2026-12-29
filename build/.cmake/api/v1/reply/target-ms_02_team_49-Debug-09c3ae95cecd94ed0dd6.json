@@ -2395,12 +2395,12 @@
 	"dependencies" : 
 	[
 		{
-			"backtrace" : 13,
-			"id" : "picotoolBuild::@9e89cb6b53d747b62405"
-		},
-		{
 			"backtrace" : 5,
 			"id" : "bs2_default_library::@9e89cb6b53d747b62405"
+		},
+		{
+			"backtrace" : 13,
+			"id" : "picotoolBuild::@9e89cb6b53d747b62405"
 		},
 		{
 			"backtrace" : 16,
