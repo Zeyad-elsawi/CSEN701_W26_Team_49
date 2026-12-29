@@ -14,6 +14,7 @@
 
 <br />
 
+**[🌐 Try the Live Demo](https://raw.githack.com/Zeyad-elsawi/CSEN701_W26_Team_49/main/MS_03/demo/index.html)** &nbsp;·&nbsp;
 **[🎬 Live PS4 Demo](#-live-in-action--ps4-controller-demo)** &nbsp;·&nbsp;
 **[🏗️ Architecture](#%EF%B8%8F-end-to-end-system-architecture)** &nbsp;·&nbsp;
 **[🎮 PS4 Controls](#-ps4-dualshock-4-controller-integration)** &nbsp;·&nbsp;
@@ -36,6 +37,25 @@
 <sub><b>German University in Cairo (GUC) · CSEN 701 Embedded Systems Architecture · Team 49</b></sub>
 
 </div>
+
+---
+
+## 🌐 Interactive Web Demo — Drive the Defender in Your Browser
+
+<div align="center">
+
+[![Launch Live Demo](https://img.shields.io/badge/▶_LAUNCH_LIVE_DEMO-Click_to_Drive_the_Defender-2ea043?style=for-the-badge&logo=googlechrome&logoColor=white)](https://raw.githack.com/Zeyad-elsawi/CSEN701_W26_Team_49/main/MS_03/demo/index.html)
+
+</div>
+
+| Step | What to do in the demo |
+| :---: | :--- |
+| **1** | Click **`▶ auto-demo tour`** to watch the car unlock, solve the maze, hit the limit switch, win, and auto-return |
+| **2** | Or click **`🔑 pin: 4915`** (or type it) and drive yourself with the on-screen D-Pad, Arrow keys, `Q` / `E` trims, or a **PS4 controller** (`🎮 controller: on`) |
+| **3** | Try the walls, the Orb toggle, and the simulation panel (force desync, hide marker, press limit) |
+
+> [!NOTE]
+> This is a **fully in-browser simulation** of the exact production UI (same `app.js` / `style.css`) with a JavaScript stand-in for the Pico, so no hardware, Python, or install is needed. Source: [`MS_03/demo/`](MS_03/demo/).
 
 ---
 

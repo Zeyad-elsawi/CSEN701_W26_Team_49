@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Team 49 — Defender · Logic Grid (Live Interactive Demo)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Rajdhani:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="../MS_03_Team_49_Code/laptop_web/static/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand-wrap">
+      <div class="lr-emblem" aria-hidden="true">LR·49</div>
+      <div>
+        <div class="brand-title">DEFENDER · LOGIC GRID 49</div>
+        <div class="brand-sub">SV OCTA Interactive Demo · PIN 4915 · Keyboard / Mouse / PS4 Ready</div>
+      </div>
+    </div>
+    <div class="badges">
+      <button id="demo-tour-btn" class="badge badge-link ok" type="button" title="Watch an automated end-to-end maze solve & LIFO auto-return">▶ auto-demo tour</button>
+      <button id="demo-pin-btn" class="badge badge-link" type="button" title="Click to auto-enter PIN 4915 and unlock">🔑 pin: 4915</button>
+      <button id="sfx-btn" class="badge badge-link ok" type="button" title="Toggle synthesized Defender cockpit audio FX">🔊 sfx: on</button>
+      <button id="gamepad-btn" class="badge badge-link" type="button" title="Toggle isolated PS4/PS5/Xbox controller driving mode">🎮 controller: off</button>
+      <button id="pip-btn" class="badge badge-link hidden" type="button">live cam hud</button>
+      <a id="cam-tab" class="badge badge-link hidden" href="#camera">camera preview ↗</a>
+      <span id="link" class="badge">link: …</span>
+      <span id="vision-src" class="badge hidden"></span>
+      <span id="state" class="badge">state: …</span>
+    </div>
+  </header>
+  <div class="stripe"></div>
+
+  <div id="toast" class="toast hidden" role="alert"></div>
+
+  <!-- ====================================================================
+       PHASE 1: STUDIO DEFENDER SHOWROOM & PIVI PRO ACCESS VAULT
+       ==================================================================== -->
+  <main id="lock-screen">
+    <div class="lock-grid">
+      <section id="showcase-card" class="panel showcase-card">
+        <div class="panel-header">
+          <div class="panel-title">Defender 90 · Metallic Green Shell</div>
+          <span class="badge ok">TEAM 49 · LIVE DEMO</span>
+        </div>
+        <div class="hero-stage">
+          <img class="hero-img" src="../MS_03_Team_49_Code/laptop_web/static/defender_hero.jpg" alt="Team 49 Metallic Green Land Rover Defender 90">
+        </div>
+        <div class="spec-strip">
+          <div class="spec-item">
+            <span>Controller</span>
+            <strong>PICO 2 W · RTOS</strong>
+          </div>
+          <div class="spec-item">
+            <span>Overhead Vision</span>
+            <strong>ARUCO 4×4 · ID 0</strong>
+          </div>
+          <div class="spec-item">
+            <span>Access PIN</span>
+            <strong>4 9 1 5 (OR AUTO-TOUR)</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel vault-card">
+        <div>
+          <div class="panel-header">
+            <h2>Vehicle Access Vault</h2>
+            <span class="badge ok">PIN · 4915</span>
+          </div>
+          <div id="code-display" class="code-display" aria-live="polite">- - - -</div>
+          <div class="keypad" id="keypad"></div>
+        </div>
+        <div class="ignition-wrap">
+          <button id="start-btn" class="ignition-btn" type="button">START ENGINE · UNLOCK</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ====================================================================
+       PHASE 2–4: TACTICAL 3x2 ARENA + SV OCTA STEERING & TELEMETRY
+       ==================================================================== -->
+  <main id="play-screen" class="hidden">
+    <section class="panel track-panel">
+      <div class="panel-header">
+        <div class="panel-title">Tactical 3×2 Maze Arena</div>
+        <button id="beams-btn" class="chip-btn" type="button">💡 Halo Beams: ON</button>
+      </div>
+
+      <div class="arena-toolbar">
+        <div id="status-banner" class="status">&nbsp;</div>
+        <div class="pose-pill">
+          CELL <strong id="pose-cell">r2c1</strong> · HEAD <strong id="pose-head">270° W</strong>
+        </div>
+      </div>
+
+      <div id="pip-drawer" class="pip-drawer hidden">
+        <img id="pip-img" alt="Live OpenCV ArUco HUD">
+      </div>
+
+      <div id="maze-wrap">
+        <div class="arena-meta">
+          <span>100 × 70 CM FOAM BOARD</span>
+          <span class="compass">&#9650; NORTH (0°)</span>
+        </div>
+
+        <div id="maze" class="maze">
+          <canvas id="fx-canvas"></canvas>
+
+          <div id="car" class="car">
+            <svg id="car-svg" class="car-svg" viewBox="0 0 140 250">
+              <defs>
+                <linearGradient id="beam-grad" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stop-color="#f8fafc" stop-opacity="0.62"/>
+                  <stop offset="48%" stop-color="#cbd5e1" stop-opacity="0.20"/>
+                  <stop offset="100%" stop-color="#94a3b8" stop-opacity="0"/>
+                </linearGradient>
+                <radialGradient id="brake-glow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#ff3b28" stop-opacity="0.95"/>
+                  <stop offset="100%" stop-color="#ff1a00" stop-opacity="0"/>
+                </radialGradient>
+                <linearGradient id="tire-rubber" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#070908"/>
+                  <stop offset="30%" stop-color="#222825"/>
+                  <stop offset="65%" stop-color="#171c1a"/>
+                  <stop offset="100%" stop-color="#060807"/>
+                </linearGradient>
+              </defs>
+
+              <g id="headlight-beams" opacity="0.95">
+                <polygon points="28,22 2,-102 52,-102 42,22" fill="url(#beam-grad)"/>
+                <polygon points="98,22 88,-102 138,-102 112,22" fill="url(#beam-grad)"/>
+              </g>
+
+              <g id="tire-fl" transform="translate(24, 62)" opacity="0" style="transition: opacity .18s ease;">
+                <rect x="-7.5" y="-20" width="15" height="40" rx="5" fill="url(#tire-rubber)" stroke="#050706" stroke-width="1"/>
+                <path d="M-8,-14 h3 v3 h-3 z M-8,-7 h3 v3 h-3 z M-8,0 h3 v3 h-3 z M-8,7 h3 v3 h-3 z M-8,14 h3 v3 h-3 z" fill="#1b211e"/>
+                <path d="M-5,-13 L1,-10 M-5,-6 L1,-3 M-5,1 L1,4 M-5,8 L1,11" stroke="#313b36" stroke-width="1.8" stroke-linecap="round"/>
+              </g>
+              <g id="tire-fr" transform="translate(116, 62)" opacity="0" style="transition: opacity .18s ease;">
+                <rect x="-7.5" y="-20" width="15" height="40" rx="5" fill="url(#tire-rubber)" stroke="#050706" stroke-width="1"/>
+                <path d="M5,-14 h3 v3 h-3 z M5,-7 h3 v3 h-3 z M5,0 h3 v3 h-3 z M5,7 h3 v3 h-3 z M5,14 h3 v3 h-3 z" fill="#1b211e"/>
+                <path d="M5,-13 L-1,-10 M5,-6 L-1,-3 M5,1 L-1,4 M5,8 L-1,11" stroke="#313b36" stroke-width="1.8" stroke-linecap="round"/>
+              </g>
+
+              <image href="../MS_03_Team_49_Code/laptop_web/static/defender_top.png" x="12" y="10" width="116" height="233" preserveAspectRatio="xMidYMid meet"/>
+
+              <circle cx="32"  cy="23" r="3" fill="none" stroke="#f1f5f9" stroke-width="1.5" opacity="0.9"/>
+              <circle cx="108" cy="23" r="3" fill="none" stroke="#f1f5f9" stroke-width="1.5" opacity="0.9"/>
+
+              <g id="brake-lights" opacity="0">
+                <circle cx="30"  cy="228" r="20" fill="url(#brake-glow)"/>
+                <circle cx="110" cy="228" r="20" fill="url(#brake-glow)"/>
+                <rect x="24"  y="222" width="11" height="4.5" rx="1.5" fill="#ff614d"/>
+                <rect x="105" y="222" width="11" height="4.5" rx="1.5" fill="#ff614d"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <div class="maze-legend">
+          <span><i class="lg-wall"></i>Foam Wall</span>
+          <span><i class="lg-trail"></i>Tire Trail</span>
+          <span><i class="lg-sonar"></i>Wall Sonar</span>
+          <span><i class="lg-end"></i>Reward Zone</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel cockpit-panel">
+      <div class="panel-header">
+        <div class="panel-title">Defender Cockpit & Telemetry</div>
+        <span id="steer-readout" class="pose-pill">STEER · <strong>0°</strong></span>
+      </div>
+
+      <div class="telemetry-row">
+        <div class="mini-card">
+          <div class="mini-label">4×4 Pitch &amp; Roll</div>
+          <div class="inclinometer-stage">
+            <svg width="92" height="54" viewBox="0 0 92 54">
+              <path d="M 10 44 A 38 38 0 0 1 82 44" fill="none" stroke="#2c313a" stroke-width="1.4" stroke-dasharray="3 3"/>
+              <line x1="8" y1="42" x2="84" y2="42" stroke="#3d434f" stroke-width="1.2"/>
+              <g id="inclino-car">
+                <path d="M22 36 L23 26 L33 25 L39 17 L66 17 L68 36 Z" fill="#255c40" stroke="#7ae6ae" stroke-width="1.4"/>
+                <rect x="41" y="19.5" width="10" height="6" rx="1" fill="#0c0e11"/>
+                <rect x="53" y="19.5" width="11" height="6" rx="1" fill="#0c0e11"/>
+                <circle cx="31" cy="37" r="5.2" fill="#0d0f12" stroke="#c9cfd6" stroke-width="1.4"/>
+                <circle cx="59" cy="37" r="5.2" fill="#0d0f12" stroke="#c9cfd6" stroke-width="1.4"/>
+              </g>
+            </svg>
+          </div>
+          <div id="inclino-vals" class="inclino-vals">PITCH 0° · ROLL 0°</div>
+        </div>
+
+        <div id="orb-card" class="mini-card">
+          <div class="mini-label">Biometric Orb</div>
+          <div class="orb-ring-wrap">
+            <div class="orb-pulse"></div>
+            <div class="orb-core">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d8dee6" stroke-width="1.8" stroke-linecap="round">
+                <path d="M12 11c0 3.5-1.5 6.5-4 8.5"/>
+                <path d="M8.5 10.5a3.5 3.5 0 0 1 7 0c0 2.8-.9 5.5-2.6 7.8"/>
+                <path d="M5.5 13a6.5 6.5 0 0 1 13-2c0 2.5-.6 4.9-1.8 7"/>
+                <path d="M12 11v4"/>
+              </svg>
+            </div>
+          </div>
+          <div id="orb" class="orb unknown">ORB · UNKNOWN</div>
+          <button id="orb-toggle-btn" class="orb-toggle off" type="button" title="Toggle UI Biometric Orb ON / OFF">
+            ORB OFF · TURN ON
+          </button>
+        </div>
+      </div>
+
+      <div class="wheel-stage">
+        <svg id="wheel" class="wheel" viewBox="0 0 280 280" aria-label="Defender SV OCTA 3D Steering Wheel">
+          <circle cx="140" cy="140" r="133" fill="none" stroke="#2c3138" stroke-width="1" stroke-dasharray="2 10"/>
+          <path d="M 46 232 A 131 131 0 1 1 234 232" fill="none" stroke="#1b1e23" stroke-width="4.5" stroke-linecap="round"/>
+          <path id="rpm-arc" d="M 46 232 A 131 131 0 1 1 234 232" fill="none" stroke="#d5dce4" stroke-width="4.5"
+                stroke-linecap="round" stroke-dasharray="475" stroke-dashoffset="420"/>
+
+          <g id="wheel-rot">
+            <image href="../MS_03_Team_49_Code/laptop_web/static/defender_wheel.png" x="18" y="18" width="244" height="244" preserveAspectRatio="xMidYMid meet"/>
+
+            <rect id="paddle-l" class="paddle-hit" x="50" y="92" width="34" height="36" rx="6" role="button" aria-label="Pivot Left"/>
+            <rect id="paddle-r" class="paddle-hit" x="196" y="92" width="34" height="36" rx="6" role="button" aria-label="Pivot Right"/>
+
+            <g id="leds">
+              <rect x="119.5" y="114.6" width="3.2" height="3.2" rx="1" class="led g"/>
+              <rect x="123.8" y="114.6" width="3.2" height="3.2" rx="1" class="led g"/>
+              <rect x="128.1" y="114.6" width="3.2" height="3.2" rx="1" class="led g"/>
+              <rect x="132.4" y="114.6" width="3.2" height="3.2" rx="1" class="led g"/>
+              <rect x="136.7" y="114.6" width="3.2" height="3.2" rx="1" class="led r"/>
+              <rect x="141.0" y="114.6" width="3.2" height="3.2" rx="1" class="led r"/>
+              <rect x="145.3" y="114.6" width="3.2" height="3.2" rx="1" class="led r"/>
+              <rect x="149.6" y="114.6" width="3.2" height="3.2" rx="1" class="led b"/>
+              <rect x="153.9" y="114.6" width="3.2" height="3.2" rx="1" class="led b"/>
+              <rect x="158.2" y="114.6" width="3.2" height="3.2" rx="1" class="led b"/>
+            </g>
+
+            <text id="wheel-gear" x="140" y="150" text-anchor="middle" class="w-gear">N</text>
+            <text id="wheel-label" x="140" y="165" text-anchor="middle" class="w-label">READY</text>
+          </g>
+        </svg>
+      </div>
+
+      <div id="gamepad-bar" class="gamepad-bar hidden" aria-live="polite">
+        <span id="gamepad-status" class="gp-status">🎮 Waiting for controller (press any button)…</span>
+        <span class="gp-map"><strong>✕</strong> Orb · <strong>L1/R1</strong> Slight L/R · <strong>Analog</strong> 4 Dirs</span>
+      </div>
+
+      <div class="dpad">
+        <button id="b-slight-left" data-dir="slight_left" class="d-slight-l" title="Slight Left ~15% low-PWM rotation (Q)">
+          <span class="arr">↺</span><span class="lbl">SLIGHT L · 15%</span>
+        </button>
+        <button id="b-up" data-dir="up" class="d-up" title="Forward (Up Arrow)">
+          <span class="arr">▲</span><span class="lbl">FORWARD</span>
+        </button>
+        <button id="b-slight-right" data-dir="slight_right" class="d-slight-r" title="Slight Right ~15% low-PWM rotation (E)">
+          <span class="arr">↻</span><span class="lbl">SLIGHT R · 15%</span>
+        </button>
+        <button id="b-left" data-dir="left" class="d-left" title="Pivot Left 90° (Left Arrow)">
+          <span class="arr">◀</span><span class="lbl">TURN L</span>
+        </button>
+        <button id="b-down" data-dir="down" class="d-down" title="Reverse (Down Arrow)">
+          <span class="arr">▼</span><span class="lbl">REVERSE</span>
+        </button>
+        <button id="b-right" data-dir="right" class="d-right" title="Pivot Right 90° (Right Arrow)">
+          <span class="arr">▶</span><span class="lbl">TURN R</span>
+        </button>
+      </div>
+
+      <div class="trim-bar" aria-label="Wheel speed and Left/Right 90-degree rotation trim">
+        <div class="trim-ctrl">
+          <span>L</span>
+          <button id="trim-l-dec" class="chip-btn" type="button" title="Slow down Left wheel (-5 PWM)">−</button>
+          <strong id="trim-l-val">195</strong>
+          <button id="trim-l-inc" class="chip-btn" type="button" title="Speed up Left wheel (+5 PWM)">+</button>
+        </div>
+        <div class="trim-ctrl">
+          <span>R</span>
+          <button id="trim-r-dec" class="chip-btn" type="button" title="Slow down Right wheel (-5 PWM)">−</button>
+          <strong id="trim-r-val">215</strong>
+          <button id="trim-r-inc" class="chip-btn" type="button" title="Speed up Right wheel (+5 PWM)">+</button>
+        </div>
+        <div class="trim-ctrl">
+          <span>L90°</span>
+          <button id="trim-pl-dec" class="chip-btn" type="button" title="Shorter Left 90° turn (-50 ms)">−</button>
+          <strong id="trim-pl-val">950ms</strong>
+          <button id="trim-pl-inc" class="chip-btn" type="button" title="Longer Left 90° turn (+50 ms)">+</button>
+        </div>
+        <div class="trim-ctrl">
+          <span>R90°</span>
+          <button id="trim-pr-dec" class="chip-btn" type="button" title="Shorter Right 90° turn (-50 ms)">−</button>
+          <strong id="trim-pr-val">750ms</strong>
+          <button id="trim-pr-inc" class="chip-btn" type="button" title="Longer Right 90° turn (+50 ms)">+</button>
+        </div>
+      </div>
+
+      <div class="reset-row">
+        <button id="normal-reset-btn" class="normal-return" type="button" title="Return immediately to 4-digit Keypad screen">
+          ↩ RETURN TO KEYPAD
+        </button>
+        <button id="reset-btn" class="autopilot hidden" type="button" title="Replays exact opposite of your recorded steps back to START and returns to Keypad">
+          ⟲ AUTO-RETURN TO START
+        </button>
+      </div>
+    </section>
+
+    <section id="mock-panel" class="panel mock-panel hidden">
+      <div class="panel-header">
+        <div class="panel-title">Hardware Simulation Controls (Interactive Web Demo)</div>
+      </div>
+      <button id="m-orb-on">Orb ON</button>
+      <button id="m-orb-off">Orb OFF</button>
+      <button id="m-slip">Force desync</button>
+      <button id="m-hide">Hide marker</button>
+      <button id="m-show">Show marker</button>
+      <button id="m-win">Press Limit (Win)</button>
+    </section>
+  </main>
+
+  <div id="win-overlay" class="overlay hidden">
+    <div class="overlay-box">
+      <div class="checker"></div>
+      <h2 id="win-text">You have successfully completed the maze!</h2>
+      <div class="win-actions">
+        <button id="win-reset" class="primary" type="button">⟲ AUTO-RETURN TO START</button>
+        <button id="win-normal-reset" class="normal-return" type="button">↩ NORMAL RETURN TO KEYPAD</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./mock_backend.js"></script>
+  <script src="../MS_03_Team_49_Code/laptop_web/static/app.js"></script>
+</body>
+</html>
