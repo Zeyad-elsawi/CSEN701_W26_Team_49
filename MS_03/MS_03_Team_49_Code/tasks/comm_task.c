@@ -11,6 +11,7 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
+#include "event_groups.h"
 
 #include "pico/stdlib.h"
 
@@ -72,6 +73,12 @@ static void rx_handle_text(const char *line, size_t len)
 
     sys_event_t ev;
     if (protocol_parse_line(line, &ev) && ev.type != EV_NONE) {
+        if (ev.type == EV_ORB_ON) {
+            (void)xEventGroupSetBits(xSysEvents, BIT_ORB_ACTIVE);
+        } else if (ev.type == EV_ORB_OFF) {
+            (void)xEventGroupClearBits(xSysEvents, BIT_ORB_ACTIVE);
+            (void)xEventGroupSetBits(xSysEvents, BIT_MOTION_ABORT);
+        }
         rtos_post_event(&ev, pdMS_TO_TICKS(10));
     } else {
         tx_msg_t err;

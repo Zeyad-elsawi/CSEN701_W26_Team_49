@@ -124,11 +124,22 @@ def create_app(bridge: BaseBridge) -> Flask:
     @app.post("/api/move")
     def api_move():
         direction = _json_body().get("dir")
-        if direction not in ("up", "down", "left", "right"):
-            return _err("dir must be up, down, left or right")
+        if direction not in ("up", "down", "left", "right",
+                             "slight_left", "slight_right"):
+            return _err("dir must be up, down, left, right, slight_left or slight_right")
         if not bridge.submit_move(direction):
             return _err("Pico not connected", 503)
         return jsonify({"ok": True})
+
+    @app.post("/api/orb")
+    def api_orb():
+        body = _json_body()
+        on = body.get("on")
+        if not isinstance(on, bool):
+            return _err("on must be a boolean (true or false)", 400)
+        if not bridge.submit_orb(on):
+            return _err("Pico not connected", 503)
+        return jsonify({"ok": True, "on": on})
 
     @app.post("/api/reset")
     def api_reset():

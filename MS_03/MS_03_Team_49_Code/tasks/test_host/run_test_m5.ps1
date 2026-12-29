@@ -12,7 +12,7 @@ $out   = Join-Path $env:TEMP "test_m5_tasks.exe"
 # Prefer MSYS2's gcc when it is installed.
 if (Test-Path "C:\msys64\ucrt64\bin\gcc.exe") { $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH" }
 
-gcc -std=gnu11 -O0 -g -DRTOS_HOST_TEST -DORB_ALWAYS_ON=0 -Wall -Wextra -Wshadow `
+gcc -std=gnu11 -O0 -g -DRTOS_HOST_TEST -DORB_ALWAYS_ON=0 -DUI_ORB_CONTROL=0 -Wall -Wextra -Wshadow `
     -I "$PSScriptRoot\m5_shim" -I "$PSScriptRoot" -I "$tasks" -I "$code\app" -I "$code\drivers" `
     -I "$k\include" -I "$k\portable\MSVC-MingW" `
     "$tasks\sensor_task.c" "$tasks\feedback_task.c" "$tasks\display_task.c" `

@@ -58,25 +58,40 @@ def main() -> int:
     check("4915 unlocks", wait_for(b, lambda s: s["phase"] == "play" and s["state_name"] == "READY"))
     check("car at START", [b.snapshot()[k] for k in ("row", "col", "heading")] == start)
 
-    # --- Orb gating
-    c.post("/api/mock/orb", json={"on": False})
+    # --- Orb gating (both mock hook and live /api/orb toggle button)
+    check("bad /api/orb payload rejected", c.post("/api/orb", json={"on": "yes"}).status_code == 400)
+    check("/api/orb off accepted", c.post("/api/orb", json={"on": False}).status_code == 200)
     check("orb off reported", wait_for(b, lambda s: s["orb"] is False))
     seq = b.snapshot()["message_seq"]
     c.post("/api/move", json={"dir": "up"})
     check("auth failed message", wait_for(b, lambda s: s["message"] == MSG_AUTH_FAILED and s["message_seq"] > seq))
-    c.post("/api/mock/orb", json={"on": True})
+    seq = b.snapshot()["message_seq"]
+    c.post("/api/move", json={"dir": "slight_left"})
+    check("slight turn also gated by orb", wait_for(b, lambda s: s["message"] == MSG_AUTH_FAILED and s["message_seq"] > seq))
+    check("/api/orb on accepted", c.post("/api/orb", json={"on": True}).status_code == 200)
+    check("orb on reported", wait_for(b, lambda s: s["orb"] is True))
 
-    # --- Hardcoded wall & edge protection at START (2,1) facing North
+    # --- ~15% low-PWM Slight Left & Slight Right fine rotation (keeps cell & 90-deg heading)
+    pose_before = [b.snapshot()[k] for k in ("row", "col", "heading")]
+    check("slight_left accepted", c.post("/api/move", json={"dir": "slight_left"}).status_code == 200)
+    check("slight_left returns to READY unchanged pose", wait_for(b, lambda s: s["state_name"] == "READY" and not s["moving"]) and [b.snapshot()[k] for k in ("row", "col", "heading")] == pose_before)
+    check("slight_right accepted", c.post("/api/move", json={"dir": "slight_right"}).status_code == 200)
+    check("slight_right returns to READY unchanged pose", wait_for(b, lambda s: s["state_name"] == "READY" and not s["moving"]) and [b.snapshot()[k] for k in ("row", "col", "heading")] == pose_before)
+
+    # --- Hardcoded wall & edge protection at START (2,1) starting facing West (3)
+    check("car starts looking left (West = 3)", start == [2, 1, 3])
+    seq = b.snapshot()["message_seq"]
+    c.post("/api/move", json={"dir": "down"})         # blocked by right board edge behind West-facing START
+    check("right edge blocks DOWN from West-facing START", wait_for(b, lambda s: s["message"] == MSG_OUT_OF_BOUNDS and s["message_seq"] > seq))
+
+    c.post("/api/move", json={"dir": "right"})        # pivot right to face North (Wall 1 ahead)
+    check("pivoted to face North", wait_for(b, lambda s: s["heading"] == 0 and s["state_name"] == "READY"))
     seq = b.snapshot()["message_seq"]
     c.post("/api/move", json={"dir": "up"})           # blocked by Wall 1: (1,1) <-> (2,1)
-    check("wall 1 blocks UP from START", wait_for(b, lambda s: s["message"] == MSG_WALL_BLOCKED and s["message_seq"] > seq))
-    check("car did not move through wall", [b.snapshot()[k] for k in ("row", "col", "heading")] == start)
+    check("wall 1 blocks UP when facing North at START", wait_for(b, lambda s: s["message"] == MSG_WALL_BLOCKED and s["message_seq"] > seq))
+    check("car did not move through wall", [b.snapshot()[k] for k in ("row", "col", "heading")] == [2, 1, 0])
 
-    seq = b.snapshot()["message_seq"]
-    c.post("/api/move", json={"dir": "down"})         # blocked by bottom edge
-    check("edge blocks DOWN from START", wait_for(b, lambda s: s["message"] == MSG_OUT_OF_BOUNDS and s["message_seq"] > seq))
-
-    # --- Valid move + vision SYNCED: pivot left (West) -> UP moves (2,1) -> (2,0)
+    # --- Valid move + vision SYNCED: pivot left back to West (3) -> UP moves (2,1) -> (2,0)
     c.post("/api/move", json={"dir": "left"})
     check("pivoted to face West", wait_for(b, lambda s: s["heading"] == 3 and s["state_name"] == "READY"))
     c.post("/api/move", json={"dir": "up"})
@@ -117,8 +132,8 @@ def main() -> int:
     c.post("/api/mock/win")
     check("win message after 1-step-back to (1,0)", wait_for(b, lambda s: s["phase"] == "won" and s["message"] == MSG_WIN and (s["row"], s["col"]) == (1, 0), 5.0))
     check("auto_reset accepted after limit win", c.post("/api/auto_reset").status_code == 200)
-    check("auto_reset -> locked after 5 paused steps", wait_for(b, lambda s: s["phase"] == "locked" and s["state_name"] == "KEYPAD_LOCKED", 6.0))
-    check("auto_reset -> START (2,1)", b.pico.last_pre_reset_cam == (start[0], start[1]) and [b.snapshot()[k] for k in ("row", "col", "heading")] == start)
+    check("auto_reset -> locked after replaying recorded inverse steps", wait_for(b, lambda s: s["phase"] == "locked" and s["state_name"] == "KEYPAD_LOCKED", 8.0))
+    check("auto_reset -> START (2,1, West)", b.pico.last_pre_reset_cam == (start[0], start[1]) and [b.snapshot()[k] for k in ("row", "col", "heading")] == start)
 
     # --- Immediate Reset (still available for sync)
     c.post("/api/reset")

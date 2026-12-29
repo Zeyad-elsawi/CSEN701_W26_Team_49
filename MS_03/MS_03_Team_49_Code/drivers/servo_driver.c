@@ -17,8 +17,25 @@
 #define SERVO_MAX_PULSE_US 2400u   /* 180 degrees (~2.4 ms) */
 #define SERVO_CLKDIV_MIN   1.0f
 #define SERVO_CLKDIV_MAX   255.9375f
+#ifndef SERVO_INVERT
+#define SERVO_INVERT       0u      /* 0 = 500->1450 us rotates ACW (left) */
+#endif
 
 static uint8_t current_angle_deg = 0u;
+
+static uint16_t angle_to_pulse_us(uint8_t angle_deg)
+{
+    if (angle_deg > 180u) {
+        angle_deg = 180u;
+    }
+#if SERVO_INVERT
+    uint8_t eff = (uint8_t)(180u - angle_deg);
+#else
+    uint8_t eff = angle_deg;
+#endif
+    return (uint16_t)(SERVO_MIN_PULSE_US +
+        ((uint32_t)eff * (SERVO_MAX_PULSE_US - SERVO_MIN_PULSE_US)) / 180u);
+}
 
 void servo_init(uint pin)
 {
@@ -37,7 +54,7 @@ void servo_init(uint pin)
     pwm_set_enabled(slice, false);
     pwm_set_wrap(slice, SERVO_PWM_TOP);
     pwm_set_clkdiv(slice, div);
-    pwm_set_gpio_level(pin, SERVO_MIN_PULSE_US);
+    pwm_set_gpio_level(pin, angle_to_pulse_us(0u));
     pwm_set_enabled(slice, true);
 
     current_angle_deg = 0u;
@@ -49,11 +66,7 @@ void servo_set_angle(uint pin, uint8_t angle_deg)
         angle_deg = 180u;
     }
 
-    /* Map 0..180 degrees linearly to SERVO_MIN_PULSE_US..SERVO_MAX_PULSE_US (500..2400 us) */
-    uint16_t pulse_us = (uint16_t)(SERVO_MIN_PULSE_US +
-        ((uint32_t)angle_deg * (SERVO_MAX_PULSE_US - SERVO_MIN_PULSE_US)) / 180u);
-
-    pwm_set_gpio_level(pin, pulse_us);
+    pwm_set_gpio_level(pin, angle_to_pulse_us(angle_deg));
     current_angle_deg = angle_deg;
 }
 

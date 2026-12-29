@@ -30,6 +30,10 @@ static void test_parse_valid(void)
     CHECK(protocol_parse_line("MOVE D", &ev) && ev.data.dir == MOVE_DIR_DOWN);
     CHECK(protocol_parse_line("MOVE L", &ev) && ev.data.dir == MOVE_DIR_LEFT);
     CHECK(protocol_parse_line("MOVE R\n", &ev) && ev.data.dir == MOVE_DIR_RIGHT);
+    CHECK(protocol_parse_line("NUDGE L", &ev) && ev.type == EV_CMD_MOVE && ev.data.dir == MOVE_DIR_SLIGHT_LEFT);
+    CHECK(protocol_parse_line("NUDGE R\n", &ev) && ev.type == EV_CMD_MOVE && ev.data.dir == MOVE_DIR_SLIGHT_RIGHT);
+    CHECK(protocol_parse_line("ORB 1\n", &ev) && ev.type == EV_ORB_ON);
+    CHECK(protocol_parse_line("ORB 0", &ev) && ev.type == EV_ORB_OFF);
     CHECK(protocol_parse_line("CELL 0 0", &ev) && ev.type == EV_VISION_CELL &&
           ev.data.cell.row == 0 && ev.data.cell.col == 0);
     CHECK(protocol_parse_line("CELL 2 1", &ev) && ev.data.cell.row == 2 && ev.data.cell.col == 1 && !ev.data.cell.has_heading);
@@ -52,7 +56,8 @@ static void test_parse_invalid(void)
         "", "\n", " ", "KEY", "KEY 12", "KEY 12345", "KEY 49a5", "KEY  4915", "KEY 4915 x",
         "key 4915", "KEY -123", "MOVE", "MOVE X", "MOVE UU", "MOVE u", "MOVE U D",
         "CELL", "CELL 1", "CELL 1 2 3", "CELL 2 1 4", "CELL 2 1 0 0", "CELL 9 9", "CELL 3 0", "CELL 0 2", "CELL -1 0",
-        "CELL a b", "CELL 1000 0", "ASTEP", "ASTEP D", "ASTEP X 900", "ASTEP D 50", "ASTEP D 5000",
+        "CELL a b", "CELL 1000 0", "NUDGE", "NUDGE U", "ORB", "ORB 2",
+        "ASTEP", "ASTEP D", "ASTEP X 900", "ASTEP D 50", "ASTEP D 5000",
         "LOST now", "RESET 1", "PING x", "HELLO", "lost",
         " KEY 4915", "KEY 4915 ", "KEY\t4915"
     };

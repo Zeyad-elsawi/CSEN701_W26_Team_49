@@ -127,6 +127,29 @@ bool protocol_parse_line(const char *line, sys_event_t *out_event)
         return true;
     }
 
+    if (strcmp(tok[0], "NUDGE") == 0) {
+        if (n != 2u || tok[1][1] != '\0') {
+            return false;
+        }
+        move_dir_t d;
+        switch (tok[1][0]) {
+            case 'L': d = MOVE_DIR_SLIGHT_LEFT;  break;
+            case 'R': d = MOVE_DIR_SLIGHT_RIGHT; break;
+            default:  return false;
+        }
+        out_event->type = EV_CMD_MOVE;
+        out_event->data.dir = d;
+        return true;
+    }
+
+    if (strcmp(tok[0], "ORB") == 0) {
+        if (n != 2u || tok[1][1] != '\0' || (tok[1][0] != '0' && tok[1][0] != '1')) {
+            return false;
+        }
+        out_event->type = (tok[1][0] == '1') ? EV_ORB_ON : EV_ORB_OFF;
+        return true;
+    }
+
     if (strcmp(tok[0], "ASTEP") == 0) {
         uint32_t dur = 0u;
         if (n != 3u || tok[1][1] != '\0' ||

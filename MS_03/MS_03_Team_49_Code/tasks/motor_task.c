@@ -97,6 +97,7 @@ void motor_task(void *params)
             sys_event_t ev;
             memset(&ev, 0, sizeof(ev));
             ev.type = aborted ? EV_STEP_ABORTED : EV_STEP_FINISHED;
+            ev.data.ran_ms = elapsed_ms;
             rtos_post_event(&ev, pdMS_TO_TICKS(50));
 
             while (uxQueueMessagesWaiting(xMotorQueue) > 0) {

@@ -45,6 +45,7 @@ POST_STEP_SETTLE_S = 0.25   # wait for physical car + camera debounce after STEP
 POSE_SYNC_PERIOD_S = 0.40   # throttle live ArUco cell/heading sync while READY
 
 _DIR_TO_CMD = {"up": "U", "down": "D", "left": "L", "right": "R"}
+_NUDGE_TO_CMD = {"slight_left": "L", "slight_right": "R"}
 _BLOCKING_STATES = {"MOVING_STEP"}
 
 
@@ -58,8 +59,8 @@ def _heading_deg_to_idx(deg) -> Optional[int]:
 def load_maze_config() -> dict:
     """Read maze dimensions, start/end, and hardcoded walls from app/config.h."""
     rows, cols = 3, 2
-    start_r, start_c, start_h = 2, 1, 0
-    end_r, end_c = 0, 1
+    start_r, start_c, start_h = 2, 1, 3
+    end_r, end_c = 0, 0
     walls: list = []
     path = os.path.join(_CODE_DIR, "app", "config.h")
     try:
@@ -73,14 +74,14 @@ def load_maze_config() -> dict:
         rows = _parse_int("MAZE_ROWS", rows)
         cols = _parse_int("MAZE_COLS", cols)
         start_r = _parse_int("MAZE_START_ROW", rows - 1)
-        start_c = _parse_int("MAZE_START_COL", 0)
-        start_h = _parse_int("MAZE_START_HEADING", 0)
+        start_c = _parse_int("MAZE_START_COL", 1)
+        start_h = _parse_int("MAZE_START_HEADING", 3)
         end_r = _parse_int("MAZE_END_ROW", 0)
-        end_c = _parse_int("MAZE_END_COL", cols - 1)
-        trim_l = _parse_int("DRIVE_LEFT_PWM", 180)
-        trim_r = _parse_int("DRIVE_RIGHT_PWM", 255)
-        pivot_l_ms = _parse_int("PIVOT_LEFT_90_DEG_MS", 1600)
-        pivot_r_ms = _parse_int("PIVOT_RIGHT_90_DEG_MS", 850)
+        end_c = _parse_int("MAZE_END_COL", 0)
+        trim_l = _parse_int("DRIVE_LEFT_PWM", 195)
+        trim_r = _parse_int("DRIVE_RIGHT_PWM", 215)
+        pivot_l_ms = _parse_int("PIVOT_LEFT_90_DEG_MS", 950)
+        pivot_r_ms = _parse_int("PIVOT_RIGHT_90_DEG_MS", 750)
 
         m_walls = re.search(r"#define\s+MAZE_WALLS_INIT\s+\{(.+)\}", text)
         if m_walls:
@@ -90,8 +91,8 @@ def load_maze_config() -> dict:
             ):
                 walls.append([[int(a), int(b)], [int(c), int(d)]])
     except OSError:
-        trim_l, trim_r = 180, 255
-        pivot_l_ms, pivot_r_ms = 1600, 850
+        trim_l, trim_r = 195, 215
+        pivot_l_ms, pivot_r_ms = 950, 750
     return {
         "rows": rows,
         "cols": cols,
@@ -158,10 +159,10 @@ class BaseBridge:
             "message": "", "message_seq": 0,
             "moving": False,
             "link": "disconnected",
-            "trim_left": self.maze.get("trim_left", 180),
-            "trim_right": self.maze.get("trim_right", 255),
-            "pivot_left_ms": self.maze.get("pivot_left_ms", 1600),
-            "pivot_right_ms": self.maze.get("pivot_right_ms", 850),
+            "trim_left": self.maze.get("trim_left", 195),
+            "trim_right": self.maze.get("trim_right", 215),
+            "pivot_left_ms": self.maze.get("pivot_left_ms", 950),
+            "pivot_right_ms": self.maze.get("pivot_right_ms", 750),
         }
 
     def snapshot(self) -> dict:
@@ -316,7 +317,15 @@ class BaseBridge:
 
     def submit_move(self, direction: str) -> bool:
         cmd = _DIR_TO_CMD.get(direction)
-        return bool(cmd) and self.send(f"MOVE {cmd}")
+        if cmd:
+            return self.send(f"MOVE {cmd}")
+        nudge = _NUDGE_TO_CMD.get(direction)
+        if nudge:
+            return self.send(f"NUDGE {nudge}")
+        return False
+
+    def submit_orb(self, on: bool) -> bool:
+        return self.send("ORB 1" if on else "ORB 0")
 
     def submit_reset(self) -> bool:
         self._auto_returning = False
@@ -341,7 +350,7 @@ class BaseBridge:
             return False, "disconnected"
         self._auto_returning = True
         self._update(phase="play", moving=True)
-        self._set_message("Auto-returning to START (5 steps with waits)...")
+        self._set_message("Auto-returning to START (replaying inverse steps)...")
         return True, ""
 
     def submit_trim(self, left_pwm: int, right_pwm: int,
@@ -351,8 +360,8 @@ class BaseBridge:
         l_val = max(0, min(255, int(left_pwm)))
         r_val = max(0, min(255, int(right_pwm)))
         with self._lock:
-            pl_val = self._state.get("pivot_left_ms", 1600)
-            pr_val = self._state.get("pivot_right_ms", 850)
+            pl_val = self._state.get("pivot_left_ms", 950)
+            pr_val = self._state.get("pivot_right_ms", 750)
         if pivot_left_ms is not None:
             pl_val = max(150, min(3000, int(pivot_left_ms)))
         if pivot_right_ms is not None:

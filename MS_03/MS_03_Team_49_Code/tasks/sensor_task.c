@@ -59,6 +59,11 @@ static void poll_orb(void)
 {
 #if ORB_ALWAYS_ON
     return;
+#elif UI_ORB_CONTROL
+    /* Keep physical cap_touch_sensor polling intact without letting floating wire noise
+     * override the Web UI ORB ON/OFF toggle button. */
+    (void) cap_touch_sample(CAP_TOUCH_PIN);
+    return;
 #else
     switch (cap_touch_sample(CAP_TOUCH_PIN)) {
     case CAP_TOUCH_EVENT_ACTIVATED:
@@ -103,6 +108,9 @@ void sensor_task(void *params)
 #if ORB_ALWAYS_ON
     (void) xEventGroupSetBits(xSysEvents, BIT_ORB_ACTIVE);
     post_event(EV_ORB_ON);
+#elif UI_ORB_CONTROL
+    (void) cap_touch_get_stable();
+    (void) xEventGroupClearBits(xSysEvents, BIT_ORB_ACTIVE);
 #else
     if (cap_touch_get_stable()) {
         (void) xEventGroupSetBits(xSysEvents, BIT_ORB_ACTIVE);

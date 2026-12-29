@@ -17,26 +17,35 @@ static bool s_camera_at_end;
 static bool s_auto_reset_active;
 static bool s_auto_reset_pausing;
 static uint8_t s_auto_reset_idx;
+static uint8_t s_auto_reset_total;
 static bool s_won_auto_step;
+static bool s_nudge_step;
 static bool s_reward_stepping_back;
 static volatile uint32_t s_pivot_left_ms  = PIVOT_LEFT_90_DEG_MS;
 static volatile uint32_t s_pivot_right_ms = PIVOT_RIGHT_90_DEG_MS;
 
-/* Automatic return-to-START sequence executed from Reward cell (0,0) facing N:
- *   1. reverse  (0,0) -> (1,0)
- *   2. reverse  (1,0) -> (2,0)
- *   3. right    pivot 90 deg -> East
- *   4. forward  (2,0) -> (2,1) START
- *   5. left     pivot 90 deg -> North
+/* Recorded player step stack for LIFO inverse auto-return to START:
+ * Every executed player move pushes its exact inverse (Forward<->Reverse,
+ * Left<->Right, SlightL<->SlightR) + actual motor run time in ms.
+ * Phase 4's automatic 1-step-back deducts STEP_BACKWARD_MS from the top,
+ * and AUTO_RESET pops & replays the remaining stack in reverse order.
  */
-#define AUTO_RESET_STEP_COUNT 5u
-static const move_dir_t k_auto_reset_steps[AUTO_RESET_STEP_COUNT] = {
-    MOVE_DIR_DOWN,
-    MOVE_DIR_DOWN,
-    MOVE_DIR_RIGHT,
-    MOVE_DIR_UP,
-    MOVE_DIR_LEFT
-};
+#define MAX_STEP_HISTORY 64u
+#ifndef AUTO_REVERSE_BOOST_PCT
+#define AUTO_REVERSE_BOOST_PCT 115u
+#endif
+
+typedef struct {
+    move_dir_t inv_dir;
+    uint32_t   ran_ms;
+    uint32_t   cmd_ms;
+} recorded_step_t;
+
+static recorded_step_t s_history[MAX_STEP_HISTORY];
+static uint8_t         s_history_len;
+static bool            s_recording_step;
+static move_dir_t      s_active_move_dir;
+static uint32_t        s_active_cmd_ms;
 
 /* A commanded move is committed only after the motor reports completion. */
 static uint8_t s_pending_row;
@@ -173,6 +182,101 @@ static void maybe_begin_reward(sm_actions_t *out)
     }
 }
 
+static uint32_t clamp_nudge_ms(uint32_t pivot_ms)
+{
+    uint32_t d = (pivot_ms * NUDGE_ROT_PCT) / 100u;
+    if (d < NUDGE_MIN_MS) {
+        d = NUDGE_MIN_MS;
+    }
+    if (d > NUDGE_MAX_MS) {
+        d = NUDGE_MAX_MS;
+    }
+    return d;
+}
+
+static move_dir_t invert_move_dir(move_dir_t dir)
+{
+    switch (dir) {
+    case MOVE_DIR_UP:           return MOVE_DIR_DOWN;
+    case MOVE_DIR_DOWN:         return MOVE_DIR_UP;
+    case MOVE_DIR_LEFT:         return MOVE_DIR_RIGHT;
+    case MOVE_DIR_RIGHT:        return MOVE_DIR_LEFT;
+    case MOVE_DIR_SLIGHT_LEFT:  return MOVE_DIR_SLIGHT_RIGHT;
+    case MOVE_DIR_SLIGHT_RIGHT: return MOVE_DIR_SLIGHT_LEFT;
+    default:                    return MOVE_DIR_NONE;
+    }
+}
+
+static void record_completed_player_step(uint32_t ran_ms)
+{
+    if (!s_recording_step) {
+        return;
+    }
+    s_recording_step = false;
+    uint32_t actual = (ran_ms > 0u) ? ran_ms : s_active_cmd_ms;
+    if (actual < 40u) {
+        return;
+    }
+    move_dir_t inv = invert_move_dir(s_active_move_dir);
+    if (inv == MOVE_DIR_NONE) {
+        return;
+    }
+    if (s_history_len >= MAX_STEP_HISTORY) {
+        memmove(&s_history[0], &s_history[1],
+                (MAX_STEP_HISTORY - 1u) * sizeof(s_history[0]));
+        s_history_len = (uint8_t)(MAX_STEP_HISTORY - 1u);
+    }
+    s_history[s_history_len].inv_dir = inv;
+    s_history[s_history_len].ran_ms  = actual;
+    s_history[s_history_len].cmd_ms  = (s_active_cmd_ms > 0u) ? s_active_cmd_ms : actual;
+    s_history_len++;
+}
+
+static void consume_reward_step_back_from_history(void)
+{
+    if (s_recording_step) {
+        record_completed_player_step(s_active_cmd_ms);
+    }
+    uint32_t credit_ms = STEP_BACKWARD_MS;
+    while (credit_ms > 0u && s_history_len > 0u &&
+           s_history[s_history_len - 1u].inv_dir == MOVE_DIR_DOWN) {
+        uint32_t top_ms = s_history[s_history_len - 1u].ran_ms;
+        if (top_ms <= credit_ms + 60u) {
+            credit_ms = (top_ms < credit_ms) ? (credit_ms - top_ms) : 0u;
+            s_history_len--;
+        } else {
+            uint32_t rem = top_ms - credit_ms;
+            credit_ms = 0u;
+            if (rem < 250u && s_history_len >= 2u &&
+                s_history[s_history_len - 2u].inv_dir == MOVE_DIR_DOWN) {
+                s_history[s_history_len - 2u].ran_ms += rem;
+                s_history_len--;
+            } else {
+                s_history[s_history_len - 1u].ran_ms = rem;
+            }
+        }
+    }
+}
+
+static void ensure_fallback_history_if_empty(void)
+{
+    if (s_history_len > 0u ||
+        (s_row == MAZE_START_ROW && s_col == MAZE_START_COL)) {
+        return;
+    }
+    /* Fallback from (1,0, North) -> (2,1, West): DOWN, LEFT, DOWN (bottom-to-top LIFO) */
+    s_history[0].inv_dir = MOVE_DIR_DOWN;
+    s_history[0].ran_ms  = STEP_FORWARD_MS;
+    s_history[0].cmd_ms  = STEP_FORWARD_MS;
+    s_history[1].inv_dir = MOVE_DIR_LEFT;
+    s_history[1].ran_ms  = s_pivot_right_ms;
+    s_history[1].cmd_ms  = s_pivot_right_ms;
+    s_history[2].inv_dir = MOVE_DIR_DOWN;
+    s_history[2].ran_ms  = STEP_FORWARD_MS;
+    s_history[2].cmd_ms  = STEP_FORWARD_MS;
+    s_history_len = 3u;
+}
+
 static move_check_t calculate_move(move_dir_t dir, motor_cmd_t *cmd,
                                    uint8_t *row, uint8_t *col,
                                    car_heading_t *heading)
@@ -219,6 +323,16 @@ static move_check_t calculate_move(move_dir_t dir, motor_cmd_t *cmd,
         cmd->duration_ms = s_pivot_right_ms;
         *heading = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
         break;
+    case MOVE_DIR_SLIGHT_LEFT:
+        cmd->type = MOTOR_CMD_PIVOT_LEFT;
+        cmd->speed = NUDGE_SPEED_PWM;
+        cmd->duration_ms = clamp_nudge_ms(s_pivot_left_ms);
+        break;
+    case MOVE_DIR_SLIGHT_RIGHT:
+        cmd->type = MOTOR_CMD_PIVOT_RIGHT;
+        cmd->speed = NUDGE_SPEED_PWM;
+        cmd->duration_ms = clamp_nudge_ms(s_pivot_right_ms);
+        break;
     default:
         return MOVE_OUT_OF_BOUNDS;
     }
@@ -244,57 +358,104 @@ static move_check_t calculate_move(move_dir_t dir, motor_cmd_t *cmd,
     return MOVE_OK;
 }
 
+static void reset_game(sm_actions_t *out);
+
 static void start_auto_reset_step(sm_actions_t *out)
 {
-    move_dir_t dir = k_auto_reset_steps[s_auto_reset_idx];
+    if (s_history_len == 0u) {
+        s_auto_reset_active = false;
+        s_auto_reset_pausing = false;
+        reset_game(out);
+        return;
+    }
+    s_history_len--;
+    recorded_step_t step = s_history[s_history_len];
+    s_auto_reset_idx++;
+
     motor_cmd_t cmd;
     uint8_t next_r = s_row;
     uint8_t next_c = s_col;
     car_heading_t next_h = s_heading;
     int r_i = (int)s_row;
     int c_i = (int)s_col;
+    uint32_t base_cmd_ms = (step.cmd_ms > 0u) ? step.cmd_ms : step.ran_ms;
 
-    switch (dir) {
+    switch (step.inv_dir) {
     case MOVE_DIR_UP:
         cmd.type = MOTOR_CMD_FWD_STEP;
         cmd.speed = DRIVE_SPEED_PWM;
-        cmd.duration_ms = STEP_FORWARD_MS;
-        switch (s_heading) {
-        case HEADING_NORTH: r_i--; break;
-        case HEADING_EAST:  c_i++; break;
-        case HEADING_SOUTH: r_i++; break;
-        case HEADING_WEST:  c_i--; break;
-        default: break;
+        cmd.duration_ms = step.ran_ms;
+        if (step.ran_ms >= 450u) {
+            switch (s_heading) {
+            case HEADING_NORTH: r_i--; break;
+            case HEADING_EAST:  c_i++; break;
+            case HEADING_SOUTH: r_i++; break;
+            case HEADING_WEST:  c_i--; break;
+            default: break;
+            }
         }
         break;
     case MOVE_DIR_DOWN:
         cmd.type = MOTOR_CMD_BACK_STEP;
         cmd.speed = DRIVE_SPEED_PWM;
-        cmd.duration_ms = STEP_BACKWARD_MS;
-        switch (s_heading) {
-        case HEADING_NORTH: r_i++; break;
-        case HEADING_EAST:  c_i--; break;
-        case HEADING_SOUTH: r_i--; break;
-        case HEADING_WEST:  c_i++; break;
-        default: break;
+        cmd.duration_ms = (step.ran_ms * AUTO_REVERSE_BOOST_PCT) / 100u;
+        if (step.ran_ms >= 450u) {
+            switch (s_heading) {
+            case HEADING_NORTH: r_i++; break;
+            case HEADING_EAST:  c_i--; break;
+            case HEADING_SOUTH: r_i--; break;
+            case HEADING_WEST:  c_i++; break;
+            default: break;
+            }
         }
         break;
     case MOVE_DIR_LEFT:
         cmd.type = MOTOR_CMD_PIVOT_LEFT;
         cmd.speed = PIVOT_SPEED_PWM;
-        cmd.duration_ms = s_pivot_left_ms;
-        next_h = (car_heading_t)(((unsigned)s_heading + 3u) % 4u);
+        cmd.duration_ms = (base_cmd_ms > 0u)
+                        ? ((step.ran_ms * s_pivot_left_ms) / base_cmd_ms)
+                        : s_pivot_left_ms;
+        if (step.ran_ms * 2u >= base_cmd_ms) {
+            next_h = (car_heading_t)(((unsigned)s_heading + 3u) % 4u);
+        }
         break;
     case MOVE_DIR_RIGHT:
-    default:
         cmd.type = MOTOR_CMD_PIVOT_RIGHT;
         cmd.speed = PIVOT_SPEED_PWM;
-        cmd.duration_ms = s_pivot_right_ms;
-        next_h = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
+        cmd.duration_ms = (base_cmd_ms > 0u)
+                        ? ((step.ran_ms * s_pivot_right_ms) / base_cmd_ms)
+                        : s_pivot_right_ms;
+        if (step.ran_ms * 2u >= base_cmd_ms) {
+            next_h = (car_heading_t)(((unsigned)s_heading + 1u) % 4u);
+        }
+        break;
+    case MOVE_DIR_SLIGHT_LEFT: {
+        uint32_t target = clamp_nudge_ms(s_pivot_left_ms);
+        cmd.type = MOTOR_CMD_PIVOT_LEFT;
+        cmd.speed = NUDGE_SPEED_PWM;
+        cmd.duration_ms = (base_cmd_ms > 0u)
+                        ? ((step.ran_ms * target) / base_cmd_ms)
+                        : target;
         break;
     }
+    case MOVE_DIR_SLIGHT_RIGHT:
+    default: {
+        uint32_t target = clamp_nudge_ms(s_pivot_right_ms);
+        cmd.type = MOTOR_CMD_PIVOT_RIGHT;
+        cmd.speed = NUDGE_SPEED_PWM;
+        cmd.duration_ms = (base_cmd_ms > 0u)
+                        ? ((step.ran_ms * target) / base_cmd_ms)
+                        : target;
+        break;
+    }
+    }
 
-    if (r_i >= 0 && r_i < (int)MAZE_ROWS && c_i >= 0 && c_i < (int)MAZE_COLS) {
+    if (cmd.duration_ms < 80u) {
+        cmd.duration_ms = 80u;
+    }
+
+    if (r_i >= 0 && r_i < (int)MAZE_ROWS && c_i >= 0 && c_i < (int)MAZE_COLS &&
+        !is_wall_between(s_row, s_col, (uint8_t)r_i, (uint8_t)c_i)) {
         next_r = (uint8_t)r_i;
         next_c = (uint8_t)c_i;
     }
@@ -308,8 +469,8 @@ static void start_auto_reset_step(sm_actions_t *out)
     {
         char r1[17];
         (void)snprintf(r1, sizeof(r1), "Step %u/%u",
-                       (unsigned)(s_auto_reset_idx + 1u),
-                       (unsigned)AUTO_RESET_STEP_COUNT);
+                       (unsigned)s_auto_reset_idx,
+                       (unsigned)s_auto_reset_total);
         show_message(out, "Auto-Resetting", r1);
     }
     add_state(out);
@@ -330,7 +491,13 @@ static void reset_game(sm_actions_t *out)
     s_auto_reset_active = false;
     s_auto_reset_pausing = false;
     s_auto_reset_idx = 0u;
+    s_auto_reset_total = 0u;
+    s_history_len = 0u;
+    s_recording_step = false;
+    s_active_move_dir = MOVE_DIR_NONE;
+    s_active_cmd_ms = 0u;
     s_won_auto_step = false;
+    s_nudge_step = false;
     s_reward_stepping_back = false;
 
     set_motor(out, MOTOR_CMD_STOP, 0u);
@@ -347,9 +514,9 @@ static void reset_game(sm_actions_t *out)
     out->desync_timer = SM_TIMER_STOP;
     out->servo_timer = SM_TIMER_STOP;
     show_message(out, "Team 49 - MS_03", "Enter Code");
-    if (s_orb_active) {
+    {
         char line[SM_TX_LINE_MAX_LEN];
-        (void)protocol_fmt_auth(line, sizeof(line), true);
+        (void)protocol_fmt_auth(line, sizeof(line), s_orb_active);
         add_tx(out, line);
     }
     add_state(out);
@@ -370,7 +537,13 @@ void sm_init(void)
     s_auto_reset_active = false;
     s_auto_reset_pausing = false;
     s_auto_reset_idx = 0u;
+    s_auto_reset_total = 0u;
+    s_history_len = 0u;
+    s_recording_step = false;
+    s_active_move_dir = MOVE_DIR_NONE;
+    s_active_cmd_ms = 0u;
     s_won_auto_step = false;
+    s_nudge_step = false;
     s_reward_stepping_back = false;
 }
 
@@ -414,9 +587,15 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             add_tx(out, line);
             return;
         }
+        ensure_fallback_history_if_empty();
+        if (s_history_len == 0u) {
+            reset_game(out);
+            return;
+        }
         s_auto_reset_active = true;
         s_auto_reset_pausing = false;
-        s_auto_reset_idx = 0u; /* always run full 5 steps: reverse, reverse, right, forward, left */
+        s_auto_reset_idx = 0u;
+        s_auto_reset_total = s_history_len;
         start_auto_reset_step(out);
         return;
     }
@@ -559,10 +738,8 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                 s_state = SM_READY;
                 (void)protocol_fmt_key_ok(line, sizeof(line));
                 add_tx(out, line);
-                if (s_orb_active) {
-                    (void)protocol_fmt_auth(line, sizeof(line), true);
-                    add_tx(out, line);
-                }
+                (void)protocol_fmt_auth(line, sizeof(line), s_orb_active);
+                add_tx(out, line);
                 add_position(out);
                 add_state(out);
                 out->has_feedback_cmd = true;
@@ -606,6 +783,11 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
             s_pending_col = col;
             s_pending_heading = heading;
             s_auto_reset_active = false;
+            s_nudge_step = (ev->data.dir == MOVE_DIR_SLIGHT_LEFT ||
+                            ev->data.dir == MOVE_DIR_SLIGHT_RIGHT);
+            s_recording_step = true;
+            s_active_move_dir = ev->data.dir;
+            s_active_cmd_ms = cmd.duration_ms;
             s_state = SM_MOVING_STEP;
             out->has_motor_cmd = true;
             out->motor_cmd = cmd;
@@ -660,6 +842,9 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
         } else if (ev->type == EV_LIMIT_RELEASED) {
             s_limit_hit = false;
         } else if (ev->type == EV_STEP_FINISHED) {
+            if (s_recording_step) {
+                record_completed_player_step(ev->data.ran_ms);
+            }
             if (s_auto_reset_active && s_auto_reset_pausing) {
                 s_auto_reset_pausing = false;
                 start_auto_reset_step(out);
@@ -668,7 +853,11 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                 s_col = s_pending_col;
                 s_heading = s_pending_heading;
                 add_position(out);
-                if (s_won_auto_step) {
+                if (s_nudge_step) {
+                    s_nudge_step = false;
+                    s_state = SM_READY;
+                    add_state(out);
+                } else if (s_won_auto_step) {
                     s_won_auto_step = false;
                     s_state = SM_WON;
                     {
@@ -678,9 +867,8 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                     }
                     add_state(out);
                 } else if (s_auto_reset_active) {
-                    s_auto_reset_idx++;
-                    if (s_auto_reset_idx < AUTO_RESET_STEP_COUNT) {
-                        /* Wait with motors stopped before starting the next auto-reset step */
+                    if (s_history_len > 0u) {
+                        /* Wait with motors stopped before starting the next inverse step */
                         s_auto_reset_pausing = true;
                         out->has_motor_cmd = true;
                         out->motor_cmd.type = MOTOR_CMD_PAUSE;
@@ -703,7 +891,13 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
                 }
             }
         } else if (ev->type == EV_STEP_ABORTED) {
-            if (s_won_auto_step) {
+            if (s_recording_step) {
+                record_completed_player_step(ev->data.ran_ms);
+            }
+            if (s_nudge_step) {
+                s_nudge_step = false;
+                s_state = SM_READY;
+            } else if (s_won_auto_step) {
                 s_won_auto_step = false;
                 s_row = s_pending_row;
                 s_col = s_pending_col;
@@ -827,9 +1021,13 @@ void sm_handle_event(const sys_event_t *ev, sm_actions_t *out)
         break;
 
     case SM_REWARD_SEQUENCE:
-        if (ev->type == EV_TIMER_SERVO_DONE && !s_reward_stepping_back) {
+        if ((ev->type == EV_STEP_FINISHED || ev->type == EV_STEP_ABORTED) &&
+            !s_reward_stepping_back && s_recording_step) {
+            record_completed_player_step(ev->data.ran_ms);
+        } else if (ev->type == EV_TIMER_SERVO_DONE && !s_reward_stepping_back) {
             int rr = (int)s_row;
             int rc = (int)s_col;
+            consume_reward_step_back_from_history();
             out->servo_timer = SM_TIMER_STOP;
             out->has_feedback_cmd = true;
             out->feedback_cmd.set_servo = true;

@@ -217,13 +217,15 @@ static void test_task(void *arg)
     (void) arg;
     vTaskDelay(pdMS_TO_TICKS(200));   /* let every task start */
 
-    printf("\n[1] Unlock + hardcoded wall block + first valid step\n");
+    printf("\n[1] Unlock (starts facing West) + edge & hardcoded wall block + first valid step\n");
     unlock_and_hold_orb();
-    send_move(MOVE_DIR_UP);   /* START (2,1) facing N: Wall 1 (1,1)<->(2,1) is ahead */
+    send_move(MOVE_DIR_DOWN); /* START (2,1) facing West: right board edge is behind START */
+    CHECK(expect_line("ERR OUT_OF_BOUNDS", NULL, 500u), "DOWN off right board edge -> ERR OUT_OF_BOUNDS");
+    CHECK(!s_driving, "edge block: motors never started");
+    full_step(MOVE_DIR_RIGHT, PIVOT_RIGHT_90_DEG_MS, 2, 1, "RIGHT -> face north");
+    send_move(MOVE_DIR_UP);   /* (2,1) facing N: Wall 1 (1,1)<->(2,1) is ahead */
     CHECK(expect_line("ERR WALL_BLOCKED", NULL, 500u), "UP into Wall 1 -> ERR WALL_BLOCKED");
     CHECK(!s_driving, "wall block: motors never started");
-    send_move(MOVE_DIR_DOWN); /* bottom edge behind START */
-    CHECK(expect_line("ERR OUT_OF_BOUNDS", NULL, 500u), "DOWN off the board -> ERR OUT_OF_BOUNDS");
     full_step(MOVE_DIR_LEFT, PIVOT_LEFT_90_DEG_MS, 2, 1, "LEFT -> face west");
     full_step(MOVE_DIR_UP, STEP_FORWARD_MS, 2, 0, "UP -> (2,0)");
 
@@ -247,14 +249,13 @@ static void test_task(void *arg)
     CHECK(!s_driving && (long) stop_after <= 40, "motors stop within 40 ms of web RESET");
     while (xQueueReceive(xTxQueue, &(tx_msg_t){0}, 0) == pdTRUE) { }   /* flush */
 
-    printf("\n[4] Full game to the END cell: limit switch + camera -> reward -> WIN\n");
+    printf("\n[4] Full game to the END cell (starting facing West): limit switch + camera -> reward -> WIN\n");
     press_orb(false);
     vTaskDelay(pdMS_TO_TICKS(100));
     unlock_and_hold_orb();
-    full_step(MOVE_DIR_LEFT,  PIVOT_LEFT_90_DEG_MS, 2, 1, "LEFT  -> face west");
-    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 2, 0, "UP    -> (2,0)");
+    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS,       2, 0, "UP    -> (2,0)");
     full_step(MOVE_DIR_RIGHT, PIVOT_RIGHT_90_DEG_MS, 2, 0, "RIGHT -> face north");
-    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS, 1, 0, "UP    -> (1,0)");
+    full_step(MOVE_DIR_UP,    STEP_FORWARD_MS,       1, 0, "UP    -> (1,0)");
 
     /* Last step (1,0) -> (0,0) [END at ID 4]: the car presses the limit switch as it arrives. */
     send_move(MOVE_DIR_UP);
@@ -274,12 +275,12 @@ static void test_task(void *arg)
     CHECK(won && strncmp(s_last_line, "WIN", 3) == 0, "WIN reported after servo + 1 step back");
     CHECK(s_servo == 0, "servo returned to 0 deg");
 
-    printf("\n[5] Auto-Reset runs 5 steps (R,R,Right,F,Left) with wait pauses -> KEYPAD_LOCKED\n");
+    printf("\n[5] Auto-Reset replays LIFO inverse of recorded steps (D, Left, D) with wait pauses -> KEYPAD_LOCKED\n");
     send_simple(EV_CMD_AUTO_RESET);
-    const uint32_t auto_budget_ms = 3u * STEP_BACKWARD_MS + PIVOT_RIGHT_90_DEG_MS +
-                                    PIVOT_LEFT_90_DEG_MS + 4u * AUTO_RESET_PAUSE_MS + 2500u;
+    const uint32_t auto_budget_ms = 4u * STEP_BACKWARD_MS + PIVOT_LEFT_90_DEG_MS +
+                                    3u * AUTO_RESET_PAUSE_MS + 3000u;
     CHECK(expect_line("STATE KEYPAD_LOCKED", NULL, auto_budget_ms), "auto-reset completes -> KEYPAD_LOCKED");
-    CHECK(s_drive_count == drives_before + 6, "1 reward step-back + 5 auto-reset maneuvers = 6 total");
+    CHECK(s_drive_count == drives_before + 4, "1 reward step-back + 3 inverse recorded maneuvers = 4 total");
 
     printf("\n==== %d/%d checks passed ====\n", s_checks - s_failures, s_checks);
     fflush(stdout);

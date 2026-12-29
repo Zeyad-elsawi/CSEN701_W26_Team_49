@@ -22,6 +22,7 @@ CLUE_CODE = "4915"
 
 # heading: 0=N (row-1), 1=E (col+1), 2=S (row+1), 3=W (col-1)
 _DELTA = {0: (-1, 0), 1: (0, 1), 2: (1, 0), 3: (0, -1)}
+_INV_STEP = {"U": "D", "D": "U", "L": "R", "R": "L", "SL": "SR", "SR": "SL"}
 
 
 class MockPico:
@@ -52,6 +53,8 @@ class MockPico:
         self.vr, self.vc, self.vh = self.start      # virtual (firmware) pose
         self.cr, self.cc = self.start[0], self.start[1]  # true (camera) cell
         self.abort = False
+        self._history: list = []
+        self._pending_nudge = ""
 
     def _emit(self, *lines: str) -> None:
         for line in lines:
@@ -94,7 +97,7 @@ class MockPico:
             elif cmd == "RESET":
                 self._gen += 1
                 self._reset_state()
-                self._emit("STATE KEYPAD_LOCKED")
+                self._emit(f"AUTH {1 if self.orb else 0}", "STATE KEYPAD_LOCKED")
             elif cmd == "AUTO_RESET":
                 self._on_auto_reset()
             elif cmd == "ASTEP":
@@ -103,6 +106,10 @@ class MockPico:
                 self._on_key(args)
             elif cmd == "MOVE":
                 self._on_move(args)
+            elif cmd == "NUDGE":
+                self._on_nudge(args)
+            elif cmd == "ORB":
+                self._on_orb(args)
             elif cmd == "CELL":
                 self._on_cell(args)
             elif cmd == "LOST":
@@ -173,13 +180,17 @@ class MockPico:
         if self.state != "WON":
             self._emit("ERR NOT_AT_END")
             return
-        self._auto_steps = ["D", "D", "R", "U", "L"]
+        if self._history:
+            self._auto_steps = [_INV_STEP[s] for s in reversed(self._history)]
+        else:
+            self._auto_steps = ["D", "L", "D"]
         self._run_next_auto_step()
 
     def _run_next_auto_step(self) -> None:
         if not self._auto_steps:
             self._reset_state()
-            self._emit(f"POS {self.vr} {self.vc} {self.vh}")
+            self._emit(f"POS {self.vr} {self.vc} {self.vh}",
+                       f"AUTH {1 if self.orb else 0}")
             self._set_state("KEYPAD_LOCKED")
             return
         d = self._auto_steps.pop(0)
@@ -191,11 +202,14 @@ class MockPico:
                 move = (dr, dc)
             elif d == "D":
                 move = (-dr, -dc)
-            else:
+            elif d in ("L", "R"):
                 move = (0, 0)
                 self.vh = (self.vh + (3 if d == "L" else 1)) % 4
+            else:
+                move = (0, 0)
             nr, nc = self.vr + move[0], self.vc + move[1]
-            if 0 <= nr < self.rows and 0 <= nc < self.cols:
+            if 0 <= nr < self.rows and 0 <= nc < self.cols \
+                    and not self._is_wall(self.vr, self.vc, nr, nc):
                 self.vr, self.vc = nr, nc
                 self.cr, self.cc = nr, nc
             self._emit(f"POS {self.vr} {self.vc} {self.vh}")
@@ -233,6 +247,33 @@ class MockPico:
         self._set_state("MOVING_STEP")
         self._later(STEP_SECONDS, lambda: self._finish_step(d))
 
+    def _on_nudge(self, args: list) -> None:
+        if self.state == "KEYPAD_LOCKED":
+            self._emit("ERR BAD_STATE")
+            return
+        if not self.orb:
+            self._emit("ERR AUTH_FAILED")
+            return
+        if self.state != "READY" or len(args) != 1 or args[0] not in ("L", "R"):
+            return
+        self.abort = False
+        self._pending_nudge = "SL" if args[0] == "L" else "SR"
+        self._set_state("MOVING_STEP")
+        self._later(0.18, self._finish_nudge)
+
+    def _finish_nudge(self) -> None:
+        if not self.abort and self._pending_nudge:
+            self._history.append(self._pending_nudge)
+        self._pending_nudge = ""
+        self.abort = False
+        self._set_state("READY")
+
+    def _on_orb(self, args: list) -> None:
+        if len(args) != 1 or args[0] not in ("0", "1"):
+            self._emit("ERR BAD_CMD")
+            return
+        self.set_orb(args[0] == "1")
+
     def _finish_step(self, d: str) -> None:
         if self.abort:
             self.abort = False
@@ -251,6 +292,7 @@ class MockPico:
         if self.slip_next:
             self.slip_next = False          # wheels slipped: camera sees no move
         else:
+            self._history.append(d)
             self.cr, self.cc = self._clamp(self.cr + move[0], self.cc + move[1],
                                            (self.cr, self.cc))
         self._emit(f"POS {self.vr} {self.vc} {self.vh}", "STEP_DONE")
@@ -296,6 +338,8 @@ class MockPico:
         self._set_state("REWARD_SEQUENCE")
 
         def step_back() -> None:
+            if self._history and self._history[-1] == "U":
+                self._history.pop()
             dr, dc = _DELTA[self.vh]
             nr, nc = self._clamp(self.vr - dr, self.vc - dc, (self.vr, self.vc))
             self.vr, self.vc = nr, nc

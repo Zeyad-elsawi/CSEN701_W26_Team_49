@@ -19,6 +19,8 @@
       </div>
     </div>
     <div class="badges">
+      <button id="sfx-btn" class="badge badge-link ok" type="button" title="Toggle synthesized Defender cockpit audio FX">🔊 sfx: on</button>
+      <button id="gamepad-btn" class="badge badge-link" type="button" title="Toggle isolated PS4/PS5/Xbox controller driving mode">🎮 controller: off</button>
       <button id="pip-btn" class="badge badge-link hidden" type="button">live cam hud</button>
       <a id="cam-tab" class="badge badge-link hidden" href="/camera" target="_blank" rel="noopener">camera preview ↗</a>
       <span id="link" class="badge">link: …</span>
@@ -89,7 +91,7 @@
       <div class="arena-toolbar">
         <div id="status-banner" class="status">&nbsp;</div>
         <div class="pose-pill">
-          CELL <strong id="pose-cell">r2c1</strong> · HEAD <strong id="pose-head">0° N</strong>
+          CELL <strong id="pose-cell">r2c1</strong> · HEAD <strong id="pose-head">270° W</strong>
         </div>
       </div>
 
@@ -216,6 +218,9 @@
             </div>
           </div>
           <div id="orb" class="orb unknown">ORB · UNKNOWN</div>
+          <button id="orb-toggle-btn" class="orb-toggle off" type="button" title="Toggle UI Biometric Orb ON / OFF">
+            ORB OFF · TURN ON
+          </button>
         </div>
       </div>
 
@@ -257,18 +262,30 @@
         </svg>
       </div>
 
-      <!-- Tactile Machined D-Pad -->
+      <!-- Isolated Gamepad HUD Strip (hidden unless Controller button is toggled ON) -->
+      <div id="gamepad-bar" class="gamepad-bar hidden" aria-live="polite">
+        <span id="gamepad-status" class="gp-status">🎮 Waiting for controller (press any button)…</span>
+        <span class="gp-map"><strong>✕</strong> Orb · <strong>L1/R1</strong> Slight L/R · <strong>Analog</strong> 4 Dirs</span>
+      </div>
+
+      <!-- Tactile Machined D-Pad (+ ~15% Low-PWM Slight L / Slight R Fine-Trim Buttons) -->
       <div class="dpad">
+        <button id="b-slight-left" data-dir="slight_left" class="d-slight-l" title="Slight Left ~15% low-PWM rotation (Q)">
+          <span class="arr">↺</span><span class="lbl">SLIGHT L · 15%</span>
+        </button>
         <button id="b-up" data-dir="up" class="d-up" title="Forward (Up Arrow)">
           <span class="arr">▲</span><span class="lbl">FORWARD</span>
         </button>
-        <button id="b-left" data-dir="left" class="d-left" title="Pivot Left (Left Arrow)">
+        <button id="b-slight-right" data-dir="slight_right" class="d-slight-r" title="Slight Right ~15% low-PWM rotation (E)">
+          <span class="arr">↻</span><span class="lbl">SLIGHT R · 15%</span>
+        </button>
+        <button id="b-left" data-dir="left" class="d-left" title="Pivot Left 90° (Left Arrow)">
           <span class="arr">◀</span><span class="lbl">TURN L</span>
         </button>
         <button id="b-down" data-dir="down" class="d-down" title="Reverse (Down Arrow)">
           <span class="arr">▼</span><span class="lbl">REVERSE</span>
         </button>
-        <button id="b-right" data-dir="right" class="d-right" title="Pivot Right (Right Arrow)">
+        <button id="b-right" data-dir="right" class="d-right" title="Pivot Right 90° (Right Arrow)">
           <span class="arr">▶</span><span class="lbl">TURN R</span>
         </button>
       </div>
@@ -278,25 +295,25 @@
         <div class="trim-ctrl">
           <span>L</span>
           <button id="trim-l-dec" class="chip-btn" type="button" title="Slow down Left wheel (-5 PWM)">−</button>
-          <strong id="trim-l-val">180</strong>
+          <strong id="trim-l-val">195</strong>
           <button id="trim-l-inc" class="chip-btn" type="button" title="Speed up Left wheel (+5 PWM)">+</button>
         </div>
         <div class="trim-ctrl">
           <span>R</span>
           <button id="trim-r-dec" class="chip-btn" type="button" title="Slow down Right wheel (-5 PWM)">−</button>
-          <strong id="trim-r-val">255</strong>
+          <strong id="trim-r-val">215</strong>
           <button id="trim-r-inc" class="chip-btn" type="button" title="Speed up Right wheel (+5 PWM)">+</button>
         </div>
         <div class="trim-ctrl">
           <span>L90°</span>
           <button id="trim-pl-dec" class="chip-btn" type="button" title="Shorter Left 90° turn (-50 ms)">−</button>
-          <strong id="trim-pl-val">1600ms</strong>
+          <strong id="trim-pl-val">950ms</strong>
           <button id="trim-pl-inc" class="chip-btn" type="button" title="Longer Left 90° turn (+50 ms)">+</button>
         </div>
         <div class="trim-ctrl">
           <span>R90°</span>
           <button id="trim-pr-dec" class="chip-btn" type="button" title="Shorter Right 90° turn (-50 ms)">−</button>
-          <strong id="trim-pr-val">850ms</strong>
+          <strong id="trim-pr-val">750ms</strong>
           <button id="trim-pr-inc" class="chip-btn" type="button" title="Longer Right 90° turn (+50 ms)">+</button>
         </div>
       </div>
@@ -306,7 +323,7 @@
         <button id="normal-reset-btn" class="normal-return" type="button" title="Return immediately to 4-digit Keypad screen">
           ↩ RETURN TO KEYPAD
         </button>
-        <button id="reset-btn" class="autopilot hidden" type="button" title="Drives car 5 steps back to START and returns to Keypad">
+        <button id="reset-btn" class="autopilot hidden" type="button" title="Replays exact opposite of your recorded steps back to START and returns to Keypad">
           ⟲ AUTO-RETURN TO START
         </button>
       </div>

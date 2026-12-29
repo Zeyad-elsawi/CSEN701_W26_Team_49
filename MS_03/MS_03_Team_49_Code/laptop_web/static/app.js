@@ -11,7 +11,8 @@ const BLOCKED_STATES = new Set([
   "MARKER_LOST", "REWARD_SEQUENCE", "WON"
 ]);
 const KEY_TO_DIR = {
-  ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right"
+  ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+  q: "slight_left", Q: "slight_left", e: "slight_right", E: "slight_right"
 };
 const HEADING_DELTA = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // N, E, S, W
 const HEADING_LABEL = ["0° N", "90° E", "180° S", "270° W"];
@@ -29,9 +30,18 @@ let ledTimers = [];
 let winSpoken = false;
 let beamsOn = true;
 let pipOpen = false;
+let sfxOn = true;
+let audioCtx = null;
+
+// Isolated Gamepad controller state (completely inactive while gamepadEnabled === false)
+let gamepadEnabled = false;
+let gamepadRaf = null;
+let gpPrevButtons = {};
+let gpStickLatched = false;
 
 // 60 FPS Canvas FX state
 let trailNodes = [];      // [{x, y, alpha}] smooth curved off-road chevron tire track waypoints
+let visitedCells = [];    // [[r, c], ...] recorded path cells for inverse auto-return spline
 let shockwaves = [];      // [{x, y, r, alpha}]
 let autoSpline = null;    // [{x, y}] active during AUTO_RESET return
 
@@ -40,9 +50,12 @@ const DIR_VOICE = {
   down: "Moving backward",
   left: "Moving left",
   right: "Moving right",
+  slight_left: "Slight left",
+  slight_right: "Slight right",
 };
 
 function speak(text) {
+  if (!sfxOn) return;
   if (!("speechSynthesis" in window) || !text) return;
   try {
     window.speechSynthesis.cancel();
@@ -51,6 +64,143 @@ function speak(text) {
     u.volume = 1.0;
     window.speechSynthesis.speak(u);
   } catch (e) { /* ignore if speech synthesis unavailable */ }
+}
+
+/* ------------------------------------------- Synthesized Cockpit WebAudio */
+function getAudioCtx() {
+  if (!sfxOn) return null;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  } catch (e) {
+    return null;
+  }
+}
+
+function playTone(freqStart, freqEnd, durSec, type = "sine", gainPeak = 0.10, delaySec = 0) {
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  try {
+    const t0 = ctx.currentTime + delaySec;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, t0);
+    if (freqEnd !== freqStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t0 + durSec);
+    }
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gainPeak, t0 + Math.min(0.02, durSec * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + durSec);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + durSec + 0.02);
+  } catch (e) { /* isolated audio guard */ }
+}
+
+function sfxKeyTap() {
+  playTone(920, 620, 0.038, "triangle", 0.07);
+}
+
+function sfxIgnition() {
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  try {
+    // Low filtered Defender V8 starter catch + idle settle
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filt = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(58, t0);
+    osc.frequency.exponentialRampToValueAtTime(142, t0 + 0.24);
+    osc.frequency.exponentialRampToValueAtTime(86, t0 + 0.48);
+    filt.type = "lowpass";
+    filt.frequency.setValueAtTime(240, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.14, t0 + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.50);
+    osc.connect(filt);
+    filt.connect(g);
+    g.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.52);
+    // Pivi Pro dual welcome chime
+    playTone(587.33, 587.33, 0.14, "sine", 0.08, 0.18);
+    playTone(880.00, 880.00, 0.24, "sine", 0.09, 0.30);
+  } catch (e) { /* isolated audio guard */ }
+}
+
+function sfxInvalidCode() {
+  playTone(170, 145, 0.13, "sawtooth", 0.10, 0);
+  playTone(145, 120, 0.16, "sawtooth", 0.10, 0.16);
+}
+
+function sfxThrottle() {
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  try {
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filt = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(76, t0);
+    osc.frequency.exponentialRampToValueAtTime(138, t0 + 0.28);
+    osc.frequency.exponentialRampToValueAtTime(98, t0 + 0.52);
+    filt.type = "lowpass";
+    filt.frequency.setValueAtTime(230, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.11, t0 + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.54);
+    osc.connect(filt);
+    filt.connect(g);
+    g.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.56);
+  } catch (e) { /* isolated audio guard */ }
+}
+
+function sfxReverse() {
+  // Classic SUV reverse backup double-beep (beep ... beep)
+  playTone(1046.5, 1046.5, 0.11, "sine", 0.09, 0.00);
+  playTone(1046.5, 1046.5, 0.11, "sine", 0.09, 0.24);
+}
+
+function sfxShift(slight = false) {
+  if (slight) {
+    playTone(1250, 880, 0.045, "triangle", 0.07, 0);
+  } else {
+    playTone(1420, 760, 0.055, "triangle", 0.09, 0);
+    playTone(110, 145, 0.18, "sine", 0.06, 0.03);
+  }
+}
+
+function sfxBlocked() {
+  // Triple proximity-radar warning ping
+  playTone(1480, 1480, 0.065, "square", 0.065, 0.00);
+  playTone(1480, 1480, 0.065, "square", 0.065, 0.10);
+  playTone(1180, 1020, 0.110, "square", 0.070, 0.20);
+}
+
+function sfxOrb(on) {
+  if (on) {
+    playTone(523.25, 523.25, 0.10, "sine", 0.08, 0.00);
+    playTone(783.99, 783.99, 0.16, "sine", 0.09, 0.09);
+  } else {
+    playTone(580, 310, 0.20, "sawtooth", 0.08, 0.00);
+  }
+}
+
+function sfxWin() {
+  playTone(523.25, 523.25, 0.13, "sine", 0.09, 0.00);
+  playTone(659.25, 659.25, 0.13, "sine", 0.09, 0.11);
+  playTone(783.99, 783.99, 0.14, "sine", 0.09, 0.22);
+  playTone(1046.50, 1046.50, 0.32, "sine", 0.11, 0.34);
 }
 
 /* ----------------------------------------------------------------- network */
@@ -97,6 +247,7 @@ function buildKeypad() {
 }
 
 function pressKey(k) {
+  sfxKeyTap();
   if (k === "C") code = "";
   else if (k === "⌫") code = code.slice(0, -1);
   else if (code.length < 4) code += k;
@@ -176,7 +327,7 @@ function wheelAction(dir, blocked = false) {
   const w = $("wheel");
   clearTimeout(wheelTimer);
   clearLeds();
-  w.classList.remove("turn-left", "turn-right", "throttle", "reverse");
+  w.classList.remove("turn-left", "turn-right", "slight-left", "slight-right", "throttle", "reverse");
   $("paddle-l").classList.remove("active");
   $("paddle-r").classList.remove("active");
   void w.getBoundingClientRect();
@@ -212,6 +363,18 @@ function wheelAction(dir, blocked = false) {
     order.slice(0, 5).forEach((l, i) =>
       ledTimers.push(setTimeout(() => l.classList.add("on"), i * 55))
     );
+  } else if (dir === "slight_left" || dir === "slight_right") {
+    const isLeft = dir === "slight_left";
+    w.classList.add(isLeft ? "slight-left" : "slight-right");
+    steerFrontTires(isLeft ? -10 : 10);
+    setSteerReadout(isLeft ? "-15% L" : "+15% R");
+    setWheelScreen(isLeft ? "↺" : "↻", isLeft ? "SLIGHT LEFT" : "SLIGHT RIGHT");
+    setRpmOffset(340);
+    setInclinometer(0, isLeft ? 1 : -1);
+    const order = isLeft ? all : all.slice().reverse();
+    order.slice(0, 2).forEach((l, i) =>
+      ledTimers.push(setTimeout(() => l.classList.add("on"), i * 55))
+    );
   } else if (dir === "up") {
     w.classList.add("throttle");
     steerFrontTires(0);
@@ -240,7 +403,7 @@ function wheelAction(dir, blocked = false) {
   }
 
   wheelTimer = setTimeout(() => {
-    w.classList.remove("turn-left", "turn-right", "throttle", "reverse");
+    w.classList.remove("turn-left", "turn-right", "slight-left", "slight-right", "throttle", "reverse");
     $("paddle-l").classList.remove("active");
     $("paddle-r").classList.remove("active");
     steerFrontTires(0);
@@ -344,8 +507,15 @@ function drive(dir) {
   const b = document.querySelector(`.dpad button[data-dir="${dir}"]`);
   if (!b || b.disabled) return;
   flashButton(dir);
+  if (st && st.orb === false) {
+    sfxBlocked();
+    wheelAction(dir, true);
+    post("/api/move", { dir });
+    return;
+  }
   const blocked = st && st.orb !== false ? checkBlockedMove(st, dir) : null;
   if (blocked) {
+    sfxBlocked();
     flashWallBetween(st.row, st.col, blocked.nr, blocked.nc);
     spawnWallShockwave(st.row, st.col, blocked.nr, blocked.nc);
     wheelAction(dir, true);
@@ -353,6 +523,10 @@ function drive(dir) {
     post("/api/move", { dir });
     return;
   }
+  if (dir === "up") sfxThrottle();
+  else if (dir === "down") sfxReverse();
+  else if (dir === "slight_left" || dir === "slight_right") sfxShift(true);
+  else sfxShift(false);
   wheelAction(dir, false);
   if (!st || st.orb !== false) speak(DIR_VOICE[dir]);
   post("/api/move", { dir });
@@ -462,6 +636,12 @@ function placeCar(s) {
       trailNodes.push({ x: p1.x, y: p1.y, alpha: 0.95 });
       if (trailNodes.length > 10) trailNodes.shift();
     }
+  }
+  if (visitedCells.length === 0 ||
+      visitedCells[visitedCells.length - 1][0] !== s.row ||
+      visitedCells[visitedCells.length - 1][1] !== s.col) {
+    visitedCells.push([s.row, s.col]);
+    if (visitedCells.length > 32) visitedCells.shift();
   }
   prevCell = [s.row, s.col];
 
@@ -652,7 +832,11 @@ function visionText(s) {
 }
 
 function render(s) {
+  const wasLocked = st ? st.phase === "locked" : true;
   st = s;
+  if (wasLocked && s.phase === "play") {
+    sfxIgnition();
+  }
   const linkOk = s.link === "connected" || s.link === "mock";
 
   const link = $("link");
@@ -683,6 +867,7 @@ function render(s) {
     prevCell = null;
     autoSpline = null;
     trailNodes = [];
+    visitedCells = [];
   } else {
     layoutWalls();
     placeCar(s);
@@ -695,10 +880,17 @@ function render(s) {
 
   const orb = $("orb");
   const orbCard = $("orb-card");
+  const orbBtn = $("orb-toggle-btn");
   orb.textContent = s.orb === null ? "ORB · UNKNOWN"
                   : s.orb ? "BIO-ORB · ACTIVE" : "BIO-ORB · INACTIVE";
   orb.className = "orb " + (s.orb === null ? "unknown" : s.orb ? "on" : "off");
   if (orbCard) orbCard.classList.toggle("orb-off", s.orb === false);
+  if (orbBtn) {
+    const isOn = s.orb === true;
+    orbBtn.textContent = isOn ? "ORB ON · TURN OFF" : "ORB OFF · TURN ON";
+    orbBtn.className = "orb-toggle " + (isOn ? "on" : "off");
+    orbBtn.disabled = !linkOk;
+  }
 
   const canDrive = linkOk && !BLOCKED_STATES.has(s.state_name) && !s.moving;
   document.querySelectorAll(".dpad button").forEach((b) => { b.disabled = !canDrive; });
@@ -722,13 +914,14 @@ function render(s) {
   });
 
   $("wheel").classList.toggle("moving", !!s.moving);
-  if (!wheelTimer || !$("wheel").className.baseVal.match(/turn|throttle|reverse/)) {
+  if (!wheelTimer || !$("wheel").className.baseVal.match(/turn|slight|throttle|reverse/)) {
     idleWheelScreen();
   }
 
   const atEnd = s.phase === "won" || s.state_name === "REWARD_SEQUENCE" || s.state_name === "WON";
   if (atEnd && !winSpoken) {
     winSpoken = true;
+    sfxWin();
     speak("You reached the end!");
   } else if (!atEnd) {
     winSpoken = false;
@@ -736,6 +929,7 @@ function render(s) {
 
   if (s.message_seq !== lastSeq) {
     lastSeq = s.message_seq;
+    if (s.message && s.message.indexOf("CODE INVALID") !== -1) sfxInvalidCode();
     if (s.phase !== "won") showToast(s.message);
   }
 }
@@ -772,6 +966,134 @@ function init() {
   $("paddle-l").addEventListener("click", () => drive("left"));
   $("paddle-r").addEventListener("click", () => drive("right"));
 
+  // UI Biometric Orb ON / OFF toggle button (replaces flaky touch wire while keeping physical orb driver intact)
+  const toggleUiOrb = () => {
+    const linkOk = st && (st.link === "connected" || st.link === "mock");
+    if (!linkOk) return;
+    const nextOn = !(st && st.orb === true);
+    sfxOrb(nextOn);
+    speak(nextOn ? "Orb activated" : "Orb deactivated");
+    post("/api/orb", { on: nextOn });
+  };
+  const orbBtn = $("orb-toggle-btn");
+  if (orbBtn) {
+    orbBtn.addEventListener("click", toggleUiOrb);
+  }
+
+  // Synthesized Cockpit Audio FX mute/unmute toggle
+  const sfxBtn = $("sfx-btn");
+  if (sfxBtn) {
+    sfxBtn.addEventListener("click", () => {
+      sfxOn = !sfxOn;
+      if (!sfxOn && "speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+      sfxBtn.textContent = sfxOn ? "🔊 sfx: on" : "🔇 sfx: off";
+      sfxBtn.classList.toggle("ok", sfxOn);
+      if (sfxOn) sfxKeyTap();
+    });
+  }
+
+  // Completely Isolated PS4 / PS5 / Xbox Gamepad Controller Mode (inactive until button toggled ON)
+  const gpBtn = $("gamepad-btn");
+  const gpBar = $("gamepad-bar");
+  const gpStatus = $("gamepad-status");
+  const btnPressed = (b) => !!(b && (typeof b === "object" ? b.pressed || b.value > 0.5 : b > 0.5));
+
+  const stopGamepadLoop = () => {
+    if (gamepadRaf) { cancelAnimationFrame(gamepadRaf); gamepadRaf = null; }
+    gpPrevButtons = {};
+    gpStickLatched = false;
+  };
+
+  const pollGamepad = () => {
+    if (!gamepadEnabled) { stopGamepadLoop(); return; }
+    try {
+      const pads = (navigator.getGamepads ? navigator.getGamepads() : []) || [];
+      let pad = null;
+      for (let i = 0; i < pads.length; i++) {
+        if (pads[i] && pads[i].connected) { pad = pads[i]; break; }
+      }
+      if (!pad) {
+        if (gpStatus) {
+          gpStatus.textContent = "🎮 Waiting for controller (press any button)…";
+          gpStatus.classList.remove("ready");
+        }
+      } else {
+        if (gpStatus) {
+          const shortName = (pad.id || "Controller").split("(")[0].trim().slice(0, 28) || "Controller";
+          gpStatus.textContent = `🎮 ${shortName} · READY`;
+          gpStatus.classList.add("ready");
+        }
+        const edge = (idx) => {
+          const now = btnPressed(pad.buttons[idx]);
+          const was = !!gpPrevButtons[idx];
+          gpPrevButtons[idx] = now;
+          return now && !was;
+        };
+
+        if (st && st.phase === "play") {
+          // X (Cross = buttons[0], plus Xbox X = buttons[2]) -> Toggle Biometric Orb ON / OFF
+          const xOrb = edge(0) || (/xbox|xinput/i.test(pad.id || "") && edge(2));
+          if (xOrb) toggleUiOrb();
+
+          // L1 (buttons[4]) -> Slight Left (~15%), R1 (buttons[5]) -> Slight Right (~15%)
+          if (edge(4)) drive("slight_left");
+          else if (edge(5)) drive("slight_right");
+
+          // Analog Thumbstick (Left stick axes[0..1], or Right stick axes[2..3]) -> 4 main directions
+          let ax = (pad.axes && pad.axes.length >= 2) ? pad.axes[0] : 0;
+          let ay = (pad.axes && pad.axes.length >= 2) ? pad.axes[1] : 0;
+          if (Math.abs(ax) < 0.25 && Math.abs(ay) < 0.25 && pad.axes && pad.axes.length >= 4) {
+            ax = pad.axes[2];
+            ay = pad.axes[3];
+          }
+          const DEAD_HI = 0.58;
+          const DEAD_LO = 0.28;
+          if (Math.abs(ax) < DEAD_LO && Math.abs(ay) < DEAD_LO) {
+            gpStickLatched = false;
+          } else if (!gpStickLatched && (Math.abs(ax) >= DEAD_HI || Math.abs(ay) >= DEAD_HI)) {
+            gpStickLatched = true;
+            if (Math.abs(ay) >= Math.abs(ax)) {
+              drive(ay < 0 ? "up" : "down");
+            } else {
+              drive(ax < 0 ? "left" : "right");
+            }
+          }
+
+          // Also support D-Pad directional buttons (12=Up, 13=Down, 14=Left, 15=Right)
+          if (edge(12)) drive("up");
+          else if (edge(13)) drive("down");
+          else if (edge(14)) drive("left");
+          else if (edge(15)) drive("right");
+        } else {
+          // Keep button edge states synced while locked/won so enabling mid-press never misfires
+          [0, 2, 4, 5, 12, 13, 14, 15].forEach((idx) => {
+            gpPrevButtons[idx] = btnPressed(pad.buttons[idx]);
+          });
+        }
+      }
+    } catch (e) { /* completely isolated from core UI */ }
+    gamepadRaf = requestAnimationFrame(pollGamepad);
+  };
+
+  if (gpBtn) {
+    gpBtn.addEventListener("click", () => {
+      gamepadEnabled = !gamepadEnabled;
+      gpBtn.textContent = gamepadEnabled ? "🎮 controller: on" : "🎮 controller: off";
+      gpBtn.classList.toggle("ok", gamepadEnabled);
+      if (gpBar) gpBar.classList.toggle("hidden", !gamepadEnabled);
+      sfxKeyTap();
+      if (gamepadEnabled) {
+        gpPrevButtons = {};
+        gpStickLatched = true; // require centered stick before first move
+        pollGamepad();
+      } else {
+        stopGamepadLoop();
+      }
+    });
+  }
+
   // Headlight Halo Beams toggle
   $("beams-btn").addEventListener("click", () => {
     beamsOn = !beamsOn;
@@ -791,7 +1113,10 @@ function init() {
 
   const triggerAutoReset = () => {
     if (st && st.config) {
-      const pts = [[0, 0], [1, 0], [2, 0], [2, 1]]
+      const cellPath = visitedCells.length > 1
+        ? visitedCells.slice().reverse()
+        : [[0, 0], [1, 0], [2, 0], [2, 1]];
+      const pts = cellPath
         .map(([r, c]) => cellCenterCanvas(r, c))
         .filter(Boolean);
       if (pts.length > 1) autoSpline = pts;
@@ -810,10 +1135,10 @@ function init() {
   $("win-normal-reset").addEventListener("click", triggerNormalReset);
 
   const nudgeTrim = (dLeft, dRight, dPivL = 0, dPivR = 0) => {
-    const curL  = (st && typeof st.trim_left === "number") ? st.trim_left : 180;
-    const curR  = (st && typeof st.trim_right === "number") ? st.trim_right : 255;
-    const curPL = (st && typeof st.pivot_left_ms === "number") ? st.pivot_left_ms : 1600;
-    const curPR = (st && typeof st.pivot_right_ms === "number") ? st.pivot_right_ms : 850;
+    const curL  = (st && typeof st.trim_left === "number") ? st.trim_left : 195;
+    const curR  = (st && typeof st.trim_right === "number") ? st.trim_right : 215;
+    const curPL = (st && typeof st.pivot_left_ms === "number") ? st.pivot_left_ms : 950;
+    const curPR = (st && typeof st.pivot_right_ms === "number") ? st.pivot_right_ms : 750;
     const nextL  = Math.max(0, Math.min(255, curL + dLeft));
     const nextR  = Math.max(0, Math.min(255, curR + dRight));
     const nextPL = Math.max(150, Math.min(3000, curPL + dPivL));

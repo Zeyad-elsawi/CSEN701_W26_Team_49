@@ -40,10 +40,12 @@ typedef enum {
 /* Car-relative directional commands from the Web UI */
 typedef enum {
     MOVE_DIR_NONE  = 0,
-    MOVE_DIR_UP,         /* Forward 1 cell */
-    MOVE_DIR_DOWN,       /* Backward 1 cell */
-    MOVE_DIR_LEFT,       /* Pivot 90 deg left (confirm with team if +forward) */
-    MOVE_DIR_RIGHT       /* Pivot 90 deg right (confirm with team if +forward) */
+    MOVE_DIR_UP,           /* Forward 1 cell */
+    MOVE_DIR_DOWN,         /* Backward 1 cell */
+    MOVE_DIR_LEFT,         /* Pivot 90 deg left */
+    MOVE_DIR_RIGHT,        /* Pivot 90 deg right */
+    MOVE_DIR_SLIGHT_LEFT,  /* Low-PWM ~15% left micro-rotation (heading unchanged) */
+    MOVE_DIR_SLIGHT_RIGHT  /* Low-PWM ~15% right micro-rotation (heading unchanged) */
 } move_dir_t;
 
 /* Top-level supervisor states (mirror MS_03_Team_49_Diagram.slx) */
@@ -111,6 +113,7 @@ typedef struct {
         move_dir_t  dir;                   /* EV_CMD_MOVE */
         maze_cell_t cell;                  /* EV_VISION_CELL */
         auto_step_t auto_step;             /* EV_CMD_AUTO_STEP */
+        uint32_t    ran_ms;                /* EV_STEP_FINISHED / EV_STEP_ABORTED */
     } data;
 } sys_event_t;
 
